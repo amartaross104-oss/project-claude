@@ -141,18 +141,24 @@ class Logger:
 
 
 class Server:
-    def __init__(self, sched: Schedule, jobs: dict, home: Path, log=print, clock=_time.time):
+    def __init__(self, sched: Schedule, jobs: dict, home: Path, log=print, clock=_time.time, dry: bool = False):
         self.sched, self.jobs, self.home, self.log, self.clock = sched, jobs, Path(home), log, clock
+        self.dry, self._mem = dry, {}                    # a dry run keeps its state in memory only: it must record nothing on disk
         self.state_file = self.home / "server_state.json"
         self.lock_file = self.home / "server.lock"
 
     def load_state(self) -> dict:
+        if self.dry:
+            return self._mem
         try:
             return json.loads(self.state_file.read_text())
         except (OSError, ValueError):
             return {}
 
     def save_state(self, state: dict) -> None:
+        if self.dry:
+            self._mem = state
+            return
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.state_file.write_text(json.dumps(state, indent=1))
 

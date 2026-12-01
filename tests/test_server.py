@@ -162,6 +162,23 @@ def test_retry_that_succeeds_marks_the_job_done(tmp_path):
     assert "weekly" not in srv.step(TUE + 5000)
 
 
+def test_dry_run_ignores_and_never_writes_the_state_file(tmp_path):
+    """Found on the phone: a first run had marked this hour as done, so a later --dry-run in the same hour did nothing."""
+    live, _, _ = make_server(tmp_path)
+    live.step(TUE)                                                         # a real run marks the slot done on disk
+    saved = (tmp_path / "server_state.json").read_text()
+    calls = []
+    dry = Server(SCHED, {n: (lambda n=n: calls.append(n)) for n in ("auto", "daily", "weekly")}, tmp_path, log=lambda m: None,
+                 clock=lambda: TUE, dry=True)
+    assert dry.step(TUE) == ["auto"]                                       # runs although the disk says this slot is done
+    assert dry.step(TUE) == [] and dry.step(TUE + 60) == []                # but not again within the same dry-run session
+    assert (tmp_path / "server_state.json").read_text() == saved           # disk untouched
+    fresh = tmp_path / "fresh"
+    d2 = Server(SCHED, {"auto": lambda: None, "daily": lambda: None, "weekly": lambda: None}, fresh, log=lambda m: None, dry=True)
+    d2.step(TUE)
+    assert not (fresh / "server_state.json").exists()
+
+
 # ----------------------------------------------------------------------------------------------------- lock
 def write_foreign_lock(path, ts, host="other-host", pid=424242):
     path.write_text(json.dumps({"pid": pid, "host": host, "beat": ts, "started": ts}))
@@ -360,7 +377,7 @@ def test_cli_server_dry_run_end_to_end_with_stub_jobs(tmp_path, monkeypatch, cap
     assert ran == ["auto"]
     log = (tmp_path / "server.log").read_text()
     assert "server dimulakan" in log and "selesai: auto" in log
-    assert (tmp_path / "server_state.json").exists() and not (tmp_path / "server.lock").exists()
+    assert not (tmp_path / "server_state.json").exists() and not (tmp_path / "server.lock").exists()   # dry run records nothing
 
 
 # ------------------------------------------------------------------------------- scripts/termux/run_server.sh

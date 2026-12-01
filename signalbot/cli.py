@@ -300,7 +300,7 @@ def cmd_server(a):
     log = Logger(paths.HOME / "server.log")
     send = (lambda m: log("[dry-run] " + m.replace("\n", " | "))) if a.dry_run else send_telegram
     send_photo = ((lambda p, c: log(f"[dry-run] gambar {p}")) if a.dry_run else send_telegram_photo)
-    srv = Server(sched, build_jobs(a, send, send_photo, paths.HOME, log=log), paths.HOME, log=log)
+    srv = Server(sched, build_jobs(a, send, send_photo, paths.HOME, log=log), paths.HOME, log=log, dry=a.dry_run)
     announce = None if (a.no_announce or a.dry_run) else (lambda: send(announce_text(a, sched)))
     try:
         srv.serve(force=a.force, announce=announce, max_steps=a.steps)
