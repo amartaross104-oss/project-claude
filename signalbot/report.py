@@ -25,8 +25,12 @@ def trades_table(led: pd.DataFrame, acct: Account) -> pd.DataFrame:
     tr = replay(led, acct).trades.copy()
     if tr.empty:
         return tr
-    info = led.drop_duplicates("id").set_index("id")[["why", "gross_r", "entry_ref", "fill", "exit_price", "bars"]]
+    info = led.drop_duplicates("id").set_index("id")[["why", "gross_r", "stop_frac", "entry_ref", "fill", "exit_price", "bars"]]
     tr = tr.merge(info, left_on="id", right_index=True, how="left")
+    from .config import default_cost_bps
+
+    fee = tr["symbol"].map(lambda s: default_cost_bps(s) / 1e4)
+    tr["r_bersih"] = tr["gross_r"].astype(float) - fee / tr["stop_frac"].astype(float)      # R after fees: independent of position size
     tr["masuk"], tr["keluar"] = _local(tr["entry_time"]), _local(tr["exit_time"])
     tr["arah"] = np.where(tr["side"] == 1, "LONG", "SHORT")
     tr["keputusan"] = tr["status"].map(STATUS_LABEL).fillna(tr["status"])
@@ -69,11 +73,12 @@ def stats(tr: pd.DataFrame, acct: Account, now: pd.Timestamp) -> dict:
 
 def by_symbol(tr: pd.DataFrame) -> pd.DataFrame:
     if tr.empty:
-        return pd.DataFrame(columns=["instrumen", "trade", "menang", "untung_rugi"])
+        return pd.DataFrame(columns=["instrumen", "trade", "menang", "untung_rugi", "r_bersih"])
     g = tr.groupby("symbol")
     return pd.DataFrame({"instrumen": g.size().index, "trade": g.size().to_numpy(),
                          "menang": g["pnl"].apply(lambda s: int((s > 0).sum())).to_numpy(),
-                         "untung_rugi": g["pnl"].sum().to_numpy()}).sort_values("untung_rugi").reset_index(drop=True)
+                         "untung_rugi": g["pnl"].sum().to_numpy(),
+                         "r_bersih": g["r_bersih"].mean().to_numpy()}).sort_values("untung_rugi").reset_index(drop=True)
 
 
 def summary_text(s: dict, title: str = "LAPORAN MINGGUAN (paper)") -> str:
@@ -154,14 +159,15 @@ def make_png(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pat
 
     # 5. by instrument
     ax = fig.add_subplot(gs[2, 1])
-    ax.barh(sym["instrumen"], sym["untung_rugi"], color=np.where(sym["untung_rugi"] >= 0, GREEN, RED))
-    lo, hi = min(0.0, float(sym["untung_rugi"].min())), max(0.0, float(sym["untung_rugi"].max()))
-    span = max(hi - lo, 1.0)
-    ax.set_xlim(lo - 0.05 * span, hi + 0.45 * span)                       # leave room on the right for the labels
-    for i, (v, n) in enumerate(zip(sym["untung_rugi"], sym["trade"])):
-        ax.annotate(f"{v:+.2f} USD ({n} trade)", (0.99, i), xycoords=("axes fraction", "data"), va="center", ha="right", fontsize=8)
+    ax.barh(range(len(sym)), sym["untung_rugi"], height=0.5, color=np.where(sym["untung_rugi"] >= 0, GREEN, RED))
+    ax.set_yticks(range(len(sym)))
+    ax.set_yticklabels(sym["instrumen"])
+    ax.set_ylim(-0.6, len(sym) - 0.1)
+    for i, (v, n, rr) in enumerate(zip(sym["untung_rugi"], sym["trade"], sym["r_bersih"])):   # the stats sit above each bar
+        ax.annotate(f"{v:+.2f} USD  |  {n} trade  |  purata {rr:+.2f} R", (0.01, i + 0.3), xycoords=("axes fraction", "data"),
+                    va="bottom", ha="left", fontsize=8.5)
     ax.axvline(0, color="black", lw=0.8)
-    ax.set_title("Mengikut instrumen (USD)", loc="left", fontweight="bold")
+    ax.set_title("Mengikut instrumen (USD; R = unit risiko, tak bergantung saiz)", loc="left", fontweight="bold", fontsize=9)
     ax.grid(alpha=0.25, axis="x")
     for a in fig.axes[:3]:
         if a.get_xlim()[1] > 1e4:
@@ -209,7 +215,7 @@ def make_xlsx(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pa
             c.fill = green_fill if (value or 0) >= 0 else red_fill
     r0 = len(rows) + 5
     ws.cell(r0, 1, "Mengikut instrumen").font = Font(bold=True, size=12)
-    for j, h in enumerate(["Instrumen", "Trade", "Menang", "Untung/rugi (USD)"], 1):
+    for j, h in enumerate(["Instrumen", "Trade", "Menang", "Untung/rugi (USD)", "Purata R bersih"], 1):
         ws.cell(r0 + 1, j, h)
     style_header(ws, r0 + 1)
     for i, r in enumerate(sym.itertuples(index=False), start=r0 + 2):
@@ -218,7 +224,10 @@ def make_xlsx(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pa
         ws.cell(i, 3, int(r.menang))
         c = ws.cell(i, 4, float(r.untung_rugi))
         c.number_format, c.fill = "+0.00;-0.00", green_fill if r.untung_rugi >= 0 else red_fill
-    widths(ws, [34, 16, 12, 20])
+        ws.cell(i, 5, float(r.r_bersih)).number_format = "+0.00;-0.00"
+    ws.cell(r0 + len(sym) + 3, 1, "R = keputusan dalam unit risiko (jarak ke SL), selepas yuran. Tak bergantung pada saiz posisi, "
+                                  "jadi sesuai untuk membandingkan instrumen.")
+    widths(ws, [34, 16, 12, 20, 18])
     if png_path:
         img = XlImage(str(png_path))
         img.width, img.height = 780, 570
@@ -228,7 +237,7 @@ def make_xlsx(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pa
     cols = [("Masuk (MYT)", "masuk", "dd/mm/yyyy hh:mm"), ("Keluar (MYT)", "keluar", "dd/mm/yyyy hh:mm"), ("Instrumen", "symbol", None),
             ("Arah", "arah", None), ("Mod", "mode", None), ("Keputusan", "keputusan", None), ("Saiz", "saiz", None),
             ("Margin (USD)", "margin", "0.00"), ("Untung/rugi (USD)", "pnl", "+0.00;-0.00"), ("Baki (USD)", "balance", "0.00"),
-            ("Keputusan (R, kasar)", "gross_r", "+0.00;-0.00"), ("Bar", "bars", "0"), ("Sebab (dikesan, bukan bukti sebab-akibat)", "why", None)]
+            ("R kasar", "gross_r", "+0.00;-0.00"), ("R bersih (selepas yuran)", "r_bersih", "+0.00;-0.00"), ("Bar", "bars", "0"), ("Sebab (dikesan, bukan bukti sebab-akibat)", "why", None)]
     for j, (h, _, _) in enumerate(cols, 1):
         wt.cell(1, j, h)
     style_header(wt)
@@ -243,7 +252,7 @@ def make_xlsx(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pa
             if key == "pnl":
                 c.fill = green_fill if v > 0 else red_fill
     wt.freeze_panes = "A2"
-    widths(wt, [17, 17, 12, 8, 8, 12, 9, 12, 17, 12, 18, 6, 110])
+    widths(wt, [17, 17, 12, 8, 8, 12, 9, 12, 17, 12, 10, 22, 6, 110])
     wt.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(len(tr) + 1, 2)}"
 
     ww = wb.create_sheet("Mingguan")

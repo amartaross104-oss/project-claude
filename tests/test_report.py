@@ -64,7 +64,9 @@ def test_generate_writes_a_real_png_and_a_correct_excel_workbook(tmp_path):
     assert np.isclose(labels["Baki sekarang (USD)"], res["summary"]["balance"])
     assert [c.value for c in tr_ws[1]][:6] == ["Masuk (MYT)", "Keluar (MYT)", "Instrumen", "Arah", "Mod", "Keputusan"]
     assert tr_ws.max_row == 4 and tr_ws["C2"].value == "XAUUSD" and tr_ws["F3"].value == "SL"
-    assert tr_ws["M2"].value == "alasan 0" and tr_ws["I3"].value < 0                              # why + negative P/L on the SL row
+    assert tr_ws["N2"].value == "alasan 0" and tr_ws["I3"].value < 0                              # why + negative P/L on the SL row
+    assert tr_ws["K2"].value == 1.0 and tr_ws["K3"].value == -1.0                                 # gross R
+    assert np.isclose(tr_ws["L2"].value, 1.0 - 0.0003 / 0.009) and tr_ws["L3"].value < -1.0        # R after the 3 bps gold fee
     assert tr_ws["I2"].fill.fgColor.rgb.endswith("DCFCE7") and tr_ws["I3"].fill.fgColor.rgb.endswith("FEE2E2")
     assert wk_ws.max_row == 3 and np.isclose(sum(wk_ws.cell(r, 5).value for r in (2, 3)), res["summary"]["pnl"])
     assert len(wk_ws._charts) == 1 and len(gr._charts) == 1 and len(rs._images) == 1                 # native charts + the picture
@@ -119,3 +121,22 @@ def test_telegram_photo_needs_chat_id(monkeypatch, tmp_path):
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
     with pytest.raises(RuntimeError):
         notify.send_telegram_photo(tmp_path / "x.png", "c")
+
+
+def test_net_r_is_independent_of_position_size_and_shown_per_instrument(tmp_path):
+    led = two_week_ledger()
+    small, large = Account(start=1000.0), Account(start=1000.0, lot=0.05)
+    a, b = report.trades_table(led, small), report.trades_table(led, large)
+    assert not np.isclose(a["pnl"].sum(), b["pnl"].sum())                    # USD result depends on the lot size ...
+    assert np.allclose(a["r_bersih"], b["r_bersih"])                          # ... R does not
+    sym = report.by_symbol(a)
+    assert np.isclose(sym["r_bersih"].iloc[0], a["r_bersih"].mean())
+    # a big gold loss and many small crypto wins: USD says "loss", R shows the crypto edge separately
+    mixed = pd.concat([two_week_ledger(), led_from([dict(i=k, exit_i=k + 2, status="tp", gross_r=0.5, stop_frac=0.004)
+                                                    for k in range(30, 50, 4)])], ignore_index=True)
+    for c in ledger.TEXT_COLUMNS:
+        mixed[c] = mixed[c].astype(object)
+    mixed.loc[3:, "id"] = [f"c{i}" for i in range(len(mixed) - 3)]
+    t = report.trades_table(mixed, Account(start=1000.0))
+    by = report.by_symbol(t).set_index("instrumen")
+    assert {"XAUUSD", "BTCUSDT"} <= set(by.index) and by.loc["BTCUSDT", "r_bersih"] < 0.5
