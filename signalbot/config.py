@@ -38,4 +38,6 @@ def default_cost_bps(symbol: str) -> float:
     """Conservative round-trip cost (fees + spread + slippage) in basis points."""
     from .data import is_crypto
 
+    if symbol.upper() == "XAUUSD":
+        return 3.0      # gold CFD/futures: spread + slippage, conservative
     return 20.0 if is_crypto(symbol) else 2.0

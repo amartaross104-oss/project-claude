@@ -11,7 +11,7 @@ The account is recomputed from the ledger every time, so it can never drift from
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -27,6 +27,10 @@ class Account:
     risk_pct: float = 0.02
     max_lev: float = 100.0
     fee_bps: float = 10.0          # round trip on the notional (about 0.05% taker per side)
+    fees: dict = field(default_factory=lambda: {"XAUUSD": 3.0}, compare=False)   # per-symbol override (gold: tight spread)
+
+    def fee_for(self, symbol: str) -> float:
+        return float(self.fees.get(symbol, self.fee_bps)) if self.fees else self.fee_bps
 
 
 @dataclass
@@ -69,7 +73,7 @@ def replay(led: pd.DataFrame, acct: Account = Account()) -> Replay:
             move = float(r["gross_r"]) * float(r["stop_frac"])               # price move fraction in the trade's favour
             pnl = p["notional"] * move
             liquidated = pnl <= -p["margin"]
-            pnl = -p["margin"] if liquidated else max(pnl - p["notional"] * acct.fee_bps / 1e4, -p["margin"])
+            pnl = -p["margin"] if liquidated else max(pnl - p["notional"] * acct.fee_for(r["symbol"]) / 1e4, -p["margin"])
             bal += pnl
             out.append(dict(id=rid, mode=r["mode"], symbol=r["symbol"], side=int(r["side"]), status=r["status"],
                             entry_time=p["t"].isoformat(), exit_time=t.isoformat(), margin=p["margin"], leverage=p["lev"],

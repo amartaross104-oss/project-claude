@@ -11,6 +11,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 BINANCE_URL = "https://data-api.binance.vision/api/v3/klines"
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+YAHOO_TICKERS = {"XAUUSD": "GC=F"}   # gold: COMEX futures (Yahoo has no spot XAUUSD); price differs from broker spot
 INTERVAL_MS = {"1h": 3_600_000, "4h": 14_400_000, "15m": 900_000, "1d": 86_400_000}
 
 
@@ -52,7 +53,7 @@ def fetch_yahoo(symbol: str, interval: str = "1h", range_: str | None = None) ->
     # Yahoo limits 1h data to the last ~730 days; daily data goes back 10+ years.
     range_ = range_ or ("10y" if interval == "1d" else "730d")
     r = requests.get(
-        YAHOO_URL.format(ticker=f"{symbol}=X"),
+        YAHOO_URL.format(ticker=YAHOO_TICKERS.get(symbol, f"{symbol}=X")),
         params={"interval": interval, "range": range_},
         headers=HEADERS,
         timeout=30,

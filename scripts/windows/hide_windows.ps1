@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $vbs = Join-Path $PSScriptRoot "run_hidden.vbs"
 if (-not (Test-Path $vbs)) { throw "run_hidden.vbs not found next to this script" }
 
-foreach ($pair in @(@("SignalbotScalp", "run_scalp.cmd"), @("SignalbotTrendPaper", "run_trend.cmd"))) {
+foreach ($pair in @(@("SignalbotScalp", "run_scalp.cmd"), @("SignalbotTrendPaper", "run_trend.cmd"), @("SignalbotAuto", "run_auto.cmd"))) {
   $name = $pair[0]; $runner = Join-Path $PSScriptRoot $pair[1]
   if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
     $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`" `"$runner`"" `

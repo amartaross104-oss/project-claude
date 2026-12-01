@@ -35,6 +35,7 @@ class Signal:
     checks: dict | None = None     # SOP checklist for the chosen side
     health_line: str = ""
     blocked: str = ""              # why a model signal was NOT sent
+    context: dict | None = None    # market context at the signal bar (for the "why" engine)
     label: str = ""                # optional one-line warning prepended to the message
     footer: str = ""               # optional extra line (e.g. daily counter)
     atr: float = 0.0               # ATR at the signal bar (entry zone width)
@@ -55,17 +56,42 @@ class Signal:
         half = self.zone_atr * self.atr
         mins = self.horizon * INTERVAL_MS[self.interval] // 60_000
         dur = f"{mins // 60} jam" if mins >= 60 and mins % 60 == 0 else f"{mins} minit"
-        lines = [f"{'LONG' if self.side == 1 else 'SHORT'} {self.symbol} {self.interval}",
-                 f"Entry: {self.close:.5g}",
-                 f"Julat masuk: {self.close - half:.5g} - {self.close + half:.5g}",
-                 f"TP: {self.tp:.5g}",
-                 f"SL: {self.sl:.5g}",
-                 f"Tamat: {self.horizon} bar ({dur})"]
+        d = "LONG" if self.side == 1 else "SHORT"
+        if self.symbol == "XAUUSD":      # futures price differs from the broker's spot price: give DISTANCES
+            dist = abs(self.tp - self.close)
+            up, dn = ("+", "-") if self.side == 1 else ("-", "+")
+            lines = [f"{d} XAUUSD {self.interval} (guna JARAK dari harga broker anda, bukan paras)",
+                     f"Entry ref: {self.close:.1f} (futures), julat masuk +/- {half:.1f}",
+                     f"TP: harga masuk {up} {dist:.1f}",
+                     f"SL: harga masuk {dn} {dist:.1f}",
+                     f"Tamat: {self.horizon} bar ({dur})"]
+        else:
+            lines = [f"{d} {self.symbol} {self.interval}",
+                     f"Entry: {self.close:.5g}",
+                     f"Julat masuk: {self.close - half:.5g} - {self.close + half:.5g}",
+                     f"TP: {self.tp:.5g}",
+                     f"SL: {self.sl:.5g}",
+                     f"Tamat: {self.horizon} bar ({dur})"]
+        ctx_line = self.context_line()
+        if ctx_line:
+            lines.append(ctx_line)
         if self.label:
             lines.append(self.label)
         if self.footer:
             lines.append(self.footer)
         return "\n".join(lines)
+
+    def context_line(self) -> str:
+        """'Konteks: ...' with up to three notable factors (detected context, not proof of cause)."""
+        if not self.context:
+            return ""
+        from .why import label, tags_from
+
+        tags = tags_from(self.context)
+        keys = ["with_4h", "against_4h", "with_1d", "against_1d", "room_small", "room_big", "extended", "rsi_stretched",
+                "squeeze", "low_vol", "high_vol"]
+        picked = [label(k, self.context) for k in keys if tags[k]][:3]
+        return ("Konteks: " + "; ".join(picked)) if picked else ""
 
     def message(self) -> str:
         if self.style == "simple" and self.side != 0:
@@ -90,7 +116,7 @@ class Signal:
 
 
 def compute_signal(cfg: Config, refresh: bool = True, sop: "sop_mod.SOP | None" = None,
-                   health_gate: bool = False) -> Signal:
+                   health_gate: bool = False, playbook_rules: list | None = None) -> Signal:
     """Model signal -> SOP checklist -> strategy health gate. Any failure turns it into NO TRADE."""
     ds = build(cfg, refresh=refresh)
     model = fit_final(ds.X, ds.y, ds.barriers.valid, cfg)
@@ -116,12 +142,26 @@ def compute_signal(cfg: Config, refresh: bool = True, sop: "sop_mod.SOP | None" 
             if not h.ok:
                 side, blocked = 0, "health gate: " + "; ".join(h.reasons)
 
+    ctx = None
+    if raw_side != 0:                      # record the market context of every model signal (also blocked ones)
+        from .context import context_for, context_frame
+
+        frame = context_frame(ds.df.iloc[-3000:], cfg.interval)
+        ctx = context_for(frame, len(frame) - 1, raw_side, margin=float(abs(p[2] - p[0])))
+        if side and playbook_rules:
+            from .learn import apply_rules
+            from .why import tags_from
+
+            hit = apply_rules(playbook_rules, tags_from(ctx))
+            if hit:
+                side, blocked = 0, "dipelajari: " + ", ".join(hit)
+
     close = float(ds.df["close"].iloc[-1])
     dist = cfg.tp_mult * float(ds.atr.iloc[-1])
     return Signal(cfg.symbol, cfg.interval, ds.df.index[-1], side, close,
                   close + side * dist if side else None, close - side * dist if side else None,
                   tuple(float(x) for x in p), cfg.horizon, cfg.risk, checks, health_line, blocked,
-                  atr=float(ds.atr.iloc[-1]))
+                  atr=float(ds.atr.iloc[-1]), context=ctx)
 
 
 def _load_state(path: Path) -> dict:
@@ -160,7 +200,7 @@ def daily_count(state: dict, day: str) -> int:
 def _ledger_update(cfg: Config, send, path, fee_bps: float, log) -> None:
     """Resolve open paper trades with fresh data and tell the user about any that just finished."""
     df = data_mod.load(cfg.symbol, cfg.interval)
-    newly = ledger_mod.update(path, cfg.symbol, cfg.interval, df, modes=["scalp", "ml"])
+    newly = ledger_mod.update(path, cfg.symbol, cfg.interval, df, modes=["scalp", "ml", "auto"])
     done = []
     by_id = {}
     if newly:
@@ -181,11 +221,15 @@ def _ledger_update(cfg: Config, send, path, fee_bps: float, log) -> None:
 def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=print,
                persist: bool = True, sop=None, health_gate: bool = False,
                max_per_day: int | None = None, label: str = "", style: str = "full",
-               track: bool = False, mode: str = "ml", ledger_path=None, fee_bps: float = 8.0) -> None:
+               track: bool = False, mode: str = "ml", ledger_path=None, fee_bps: float = 8.0,
+               playbook_path=None) -> None:
     lp = ledger_path or ledger_mod.LEDGER_FILE
     for cfg in cfgs:
         try:
-            sig = compute_signal(cfg, sop=sop, health_gate=health_gate)
+            from .learn import PLAYBOOK_FILE, load_playbook
+
+            rules = load_playbook(playbook_path or PLAYBOOK_FILE).get(cfg.symbol, {}).get("rules", [])
+            sig = compute_signal(cfg, sop=sop, health_gate=health_gate, playbook_rules=rules)
             sig.label, sig.style = label, style
             if track and persist:
                 _ledger_update(cfg, send, lp, fee_bps, log)
@@ -209,7 +253,8 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
                     if track:
                         zone = sig.zone_atr * sig.atr
                         ledger_mod.add_signal(lp, mode, sig.symbol, sig.interval, sig.bar_time, sig.side, sig.close,
-                                              sig.tp, sig.sl, sig.horizon, sig.close - zone, sig.close + zone)
+                                              sig.tp, sig.sl, sig.horizon, sig.close - zone, sig.close + zone,
+                                              context=sig.context)
                 log(f"[{'sent' if persist else 'dry-run'}] {sig.symbol} "
                     f"{'LONG' if sig.side == 1 else 'SHORT'} @ {sig.close:.5g}")
             else:

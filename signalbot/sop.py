@@ -65,9 +65,9 @@ def sop_document_preset(**over) -> "SOP":
     return SOP(**base)
 
 
-def htf_direction(df: pd.DataFrame, interval: str, ema_span: int) -> np.ndarray | None:
+def htf_direction(df: pd.DataFrame, interval: str, ema_span: int, htf: str | None = None) -> np.ndarray | None:
     """+1 / -1 per base bar: direction of the last COMPLETED higher-timeframe bar (0 = unknown)."""
-    htf = HTF_FOR.get(interval)
+    htf = htf or HTF_FOR.get(interval)
     if htf is None or INTERVAL_MS[interval] >= HTF_MS[htf]:
         return None
     c = df["close"].resample(htf).last().dropna()

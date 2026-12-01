@@ -4,6 +4,7 @@ import argparse
 import sys
 
 import numpy as np
+import pandas as pd
 
 from . import data
 from .backtest import random_baseline, run_backtest
@@ -141,6 +142,19 @@ def cmd_report(a):
         print("sent to Telegram")
 
 
+def cmd_auto(a):
+    import time as _time
+
+    from .auto import run_auto
+
+    send = (lambda m: print("[dry-run]\n" + m)) if a.dry_run else send_telegram
+    while True:
+        run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not a.dry_run, k=a.pairs, max_per_day=a.max_per_day)
+        if a.once or a.dry_run:
+            return
+        _time.sleep(max(60, 3600 - _time.time() % 3600 + 120))
+
+
 def cmd_telegram_test(a):
     send_telegram("signalbot connected. You will receive trade signals here.")
     print("Test message sent. Check your Telegram.")
@@ -229,6 +243,14 @@ def main(argv=None):
     sp.add_argument("--max-lev", type=float, default=100.0)
     sp.add_argument("--fee-bps", type=float, default=10.0, help="round-trip fee on the notional")
     sp.set_defaults(fn=cmd_report)
+    sp = sub.add_parser("auto", help="autopilot: gold Mon-Fri (market hours), chosen crypto pair on weekends")
+    sp.add_argument("--once", action="store_true", help="check once and exit (for Task Scheduler)")
+    sp.add_argument("--dry-run", action="store_true", help="print instead of sending; nothing is recorded")
+    sp.add_argument("--pairs", type=int, default=2, help="how many weekend crypto pairs")
+    sp.add_argument("--max-per-day", type=int, default=6)
+    sp.set_defaults(fn=cmd_auto)
+    from .learn_cli import add_parser as _add_learn
+    _add_learn(sub)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)

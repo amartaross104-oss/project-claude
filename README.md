@@ -123,6 +123,14 @@ slippage are ignored. It is recomputed from `data/paper_trades.csv` each time an
 (every trade: margin, leverage, P/L in USD, balance). Close alerts show the USD result and the new balance.
 Options: `--start --margin-pct --risk-pct --max-lev --fee-bps`.
 
+## Autopilot, "why" and learning
+`python -m signalbot auto --once` trades gold (Yahoo GC=F, 1h) while the gold market is open (Sun 22:00 - Fri 21:00 UTC, i.e. Mon 06:00 -
+Sat 05:00 Malaysia) and a crypto pair chosen once per weekend (movement per fee, liquidity floor; `markets.py`) when it is closed.
+Messages are exploration/paper only. Each signal stores its market context; each finished trade stores best/worst excursion and a
+plain-language 'why' (shown in the close alert). `python -m signalbot learn [--history SYMBOL] [--apply]` finds which factors really
+separate TP from SL (train/holdout, FDR correction, minimum effect, max 3 rules) and saves blocking rules to `data/playbook.json`.
+Windows: `scripts\windows\setup_auto_task.ps1` registers the hourly task.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)
