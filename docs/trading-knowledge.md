@@ -48,6 +48,9 @@ General knowledge plus what was **measured here**. Not financial advice. Third-p
 | 15m scalping, BTC | +0.04 R before fees; -0.18 R at 8 bps, -0.50 R at 20 bps; break-even needs fees below ~2 bps |
 | SOP-document rules on 15m (higher-TF direction, Bollinger squeeze, trade hours) | Fewer trades, still negative after fees (best: -0.04 R at 8 bps, t = -0.9, n = 523) |
 | 16 textbook candlestick / double top-bottom patterns, 12 datasets (146 tests with >= 30 trades) | **0 significantly positive** (3.7 expected by chance), 57 significantly negative, mean -0.11 R (mostly costs) |
+| Gold (Yahoo GC=F) 1h ML walk-forward, cost 3 bps, 1305 trades | -0.044 R/trade, t = -1.6; random-side baseline -0.061 R, so no edge, but fees are small |
+| Weekend-only crypto 1h ML, 10 pairs, cost 20 bps (about 700 trades each) | All negative: BTC -0.33, BNB -0.24, ETH -0.22, SOL -0.18, XRP -0.16, AVAX -0.14, LINK -0.14, DOGE -0.07, ADA -0.05 R. Weekends are worse than weekdays for BTC/ETH. Less negative where movement per fee is larger (ATR about 1% -> fee about 0.13 R) |
+| Learning loop (train 60% / holdout 40%, BH-FDR q <= 0.10, effect >= 0.15 R) on gold and crypto history | **No rule passed** for any instrument. Best raw hint: gold with-4h-trend +0.09 R (p = 0.09, q = 0.66); ETH against-1d-trend -0.16 R (p = 0.02, q = 0.22). Consistent with noise, so nothing is learned |
 
 ## 6. Paper-trade journal (columns to record for every signal)
 time (UTC), symbol, mode (trend / scalp), direction, signal entry, actual fill, SL, TP, exit price, exit reason (TP / SL /
