@@ -199,3 +199,31 @@ def test_gold_15m_data_is_allowed_but_forex_15m_is_not(monkeypatch):
     monkeypatch.setattr(data.requests, "get", lambda url, params, headers, timeout: calls.update(url=url, **params) or R())
     df = data.fetch_yahoo("XAUUSD", "15m")
     assert len(df) == 2 and calls["interval"] == "15m" and calls["range"] == "60d" and "GC=F" in calls["url"]
+
+
+def test_gold_scalping_trains_on_the_paxg_proxy_and_other_markets_train_on_themselves(monkeypatch):
+    import numpy as np
+
+    from signalbot.pipeline import Dataset
+    from tests.test_signalbot import synth
+
+    built, fitted = [], []
+
+    def fake_build(cfg, refresh=False):
+        built.append(cfg.symbol)
+        df = synth(300, seed=1)
+        from signalbot.features import atr, make_features
+        from signalbot.labels import barrier_outcomes, to_class
+        a = atr(df)
+        b = barrier_outcomes(df, a, cfg.tp_mult, cfg.horizon)
+        return Dataset(df, make_features(df), a, b, to_class(b.outcome))
+
+    monkeypatch.setattr(signals, "build", fake_build)
+    monkeypatch.setattr(signals, "fit_final", lambda X, y, valid, cfg: fitted.append(cfg.symbol) or "model")
+    monkeypatch.setattr(signals, "predict_last", lambda model, X: np.array([0.3, 0.2, 0.5]))
+    sg = signals.compute_signal(Config(symbol="XAUUSD", interval="15m", horizon=16), refresh=False)
+    assert built == ["XAUUSD", "PAXGUSDT"] and fitted == ["PAXGUSDT"] and sg.symbol == "XAUUSD"
+    built.clear(); fitted.clear()
+    signals.compute_signal(Config(symbol="XAUUSD", interval="1h"), refresh=False)
+    signals.compute_signal(Config(symbol="DOGEUSDT", interval="1h"), refresh=False)
+    assert fitted == ["XAUUSD", "DOGEUSDT"]                    # 1h gold and crypto train on their own history

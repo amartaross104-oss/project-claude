@@ -18,6 +18,9 @@ from .model import fit_final, predict_last, walk_forward
 from .pipeline import build
 
 STATE_FILE = DATA_DIR / "last_signals.json"
+# Gold 15m: Yahoo keeps only 60 days of GC=F 15m bars, so the model is trained on PAXG (gold-backed token, years of 15m
+# history) and applied to GC=F features. Validated out-of-sample on real gold (see docs/trading-knowledge.md).
+PROXY_TRAIN = {("XAUUSD", "15m"): "PAXGUSDT"}
 
 
 @dataclass
@@ -134,8 +137,15 @@ def compute_signal(cfg: Config, refresh: bool = True, sop: "sop_mod.SOP | None" 
                    health_gate: bool = False, playbook_rules: list | None = None) -> Signal:
     """Model signal -> SOP checklist -> strategy health gate. Any failure turns it into NO TRADE."""
     ds = build(cfg, refresh=refresh)
-    model = fit_final(ds.X, ds.y, ds.barriers.valid, cfg)
-    p = predict_last(model, ds.X)
+    proxy = PROXY_TRAIN.get((cfg.symbol, cfg.interval))
+    if proxy:
+        tcfg = Config(symbol=proxy, interval=cfg.interval, horizon=cfg.horizon, tp_mult=cfg.tp_mult)
+        tds = build(tcfg, refresh=refresh)
+        model = fit_final(tds.X, tds.y, tds.barriers.valid, tcfg)
+        p = predict_last(model, ds.X.reindex(columns=tds.X.columns))
+    else:
+        model = fit_final(ds.X, ds.y, ds.barriers.valid, cfg)
+        p = predict_last(model, ds.X)
     raw_side, side, blocked, checks, health_line = pick_side(p, cfg), 0, "", None, ""
     gate = None
 
