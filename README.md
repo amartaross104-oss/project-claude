@@ -141,6 +141,11 @@ has passed. `python -m signalbot learn --exits [--apply]` compares them with the
 holdout 40%, BH-FDR, minimum gain 0.02 ATR, at least 100 signals) and only then switches the signal levels to a profile
 (stored in `data/playbook.json`, with the evidence and a retirement rule). Study script: `scripts/exit_study.py`.
 
+## Gold levels match your broker
+Gold signals are computed on COMEX futures (GC=F) prices; the message shows actual levels (Entry with entry zone, TP, SL, each with its distance).
+If your broker's price differs, run `python -m signalbot gold-offset 7.7` (offset = broker price - the 'Entry' price in the message, read at the same moment):
+all gold levels in the messages are then shifted by it. Only the displayed text changes; ledger, account and backtests stay in futures prices.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)

@@ -199,6 +199,17 @@ def cmd_auto(a):
         _time.sleep(max(60, 3600 - _time.time() % 3600 + 120))
 
 
+def cmd_gold_offset(a):
+    from .settings import SETTINGS_FILE, gold_offset, set_gold_offset
+
+    if a.value is not None:
+        set_gold_offset(a.value)
+        print(f"Selesai. Paras emas dalam mesej akan ditambah {a.value:+.2f} (disimpan dalam {SETTINGS_FILE}).")
+    else:
+        print(f"Offset emas semasa: {gold_offset():+.2f}  (harga broker = harga futures + offset)")
+    print("Cara kira: offset = harga broker anda - harga 'Entry' dalam mesej, pada masa yang sama.")
+
+
 def cmd_telegram_test(a):
     send_telegram("signalbot connected. You will receive trade signals here.")
     print("Test message sent. Check your Telegram.")
@@ -299,6 +310,9 @@ def main(argv=None):
     sp.set_defaults(fn=cmd_auto)
     from .learn_cli import add_parser as _add_learn
     _add_learn(sub)
+    sp = sub.add_parser("gold-offset", help="make gold levels match your broker (broker price - futures price)")
+    sp.add_argument("value", type=float, nargs="?", help="e.g. 7.7 ; omit to show the current value")
+    sp.set_defaults(fn=cmd_gold_offset)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)

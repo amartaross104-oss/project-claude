@@ -121,7 +121,7 @@ def test_learned_exit_changes_signal_distances_and_message(tmp_path, monkeypatch
     check_once([Config(symbol="XAUUSD", interval="1h")], sent.append, tmp_path / "s.json", log=lambda *_: None,
                playbook_path=pbf, style="simple")
     assert seen == {"tp": 3.0, "sl": 1.5}
-    assert "TP: harga masuk + 39.0" in sent[0] and "SL: harga masuk - 19.5" in sent[0]      # separate TP / SL distances
+    assert "TP: 3689.0 (+39.0)" in sent[0] and "SL: 3630.5 (-19.5)" in sent[0]             # separate TP / SL distances
     assert "Profil TP/SL dipelajari: tp3_sl1.5" in sent[0]
     sent.clear()
     check_once([Config(symbol="XAUUSD", interval="1h")], sent.append, tmp_path / "s2.json", log=lambda *_: None,

@@ -27,14 +27,25 @@ def gold_signal():
                   context=dict(CTX, atr=13.0), style="simple", label="EKSPLORASI: x")
 
 
-def test_gold_message_uses_distances_and_shows_context():
+def test_gold_message_shows_actual_levels_with_distances_and_context(monkeypatch, tmp_path):
+    from signalbot import settings
+
+    monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.delenv("SIGNALBOT_GOLD_OFFSET", raising=False)
     m = gold_signal().message()
-    assert "guna JARAK" in m and "TP: harga masuk + 20.0" in m and "SL: harga masuk - 20.0" in m
+    assert m.startswith("LONG XAUUSD 1h\nEntry: 3650.0 (zon masuk 3646.8 - 3653.2)")
+    assert "TP: 3670.0 (+20.0)" in m and "SL: 3630.0 (-20.0)" in m and "Nota: harga futures (GC=F)" in m
     assert "Konteks: sealiran trend 4 jam; sealiran trend harian; ruang luas (3.0 ATR)" in m
     m.encode("ascii")
     short = gold_signal()
     short.side, short.tp, short.sl = -1, 3630.0, 3670.0
-    assert "TP: harga masuk - 20.0" in short.message() and "SL: harga masuk + 20.0" in short.message()
+    assert "TP: 3630.0 (-20.0)" in short.message() and "SL: 3670.0 (+20.0)" in short.message()
+    settings.set_gold_offset(7.7)                          # broker price is 7.7 above futures: levels shift, distances do not
+    shifted = gold_signal().message()
+    assert "Entry: 3657.7" in shifted and "TP: 3677.7 (+20.0)" in shifted and "SL: 3637.7 (-20.0)" in shifted
+    assert "Nota: paras sudah dilaraskan +7.7 ke harga broker anda." in shifted
+    monkeypatch.setenv("SIGNALBOT_GOLD_OFFSET", "-3")      # the environment variable overrides the file
+    assert "Entry: 3647.0" in gold_signal().message()
 
 
 def test_run_auto_routes_by_plan_and_closes_trades_on_other_instruments(tmp_path, monkeypatch):
@@ -109,3 +120,18 @@ def test_learned_rule_blocks_a_signal(monkeypatch):
     rules = [dict(tag="against_4h", action="block")]
     assert apply_rules(rules, tags_from(dict(CTX, trend_4h=-1))) == ["against_4h"]
     assert apply_rules(rules, tags_from(CTX)) == []
+
+
+def test_close_message_shows_gold_prices_with_the_broker_offset(monkeypatch, tmp_path):
+    from signalbot import ledger, settings
+
+    monkeypatch.setattr(settings, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.delenv("SIGNALBOT_GOLD_OFFSET", raising=False)
+    row = pd.Series(dict(side=-1, symbol="XAUUSD", interval="1h", mode="auto", status="sl", fill=3659.0, exit_price=3689.6,
+                         bars=6, gross_r=-1.0, stop_frac=0.0083, why=""))
+    assert "Entry 3659 -> Keluar 3689.6" in ledger.close_message(row, 3.0)
+    settings.set_gold_offset(10.0)
+    assert "Entry 3669 -> Keluar 3699.6" in ledger.close_message(row, 3.0)
+    crypto = row.copy()
+    crypto["symbol"] = "DOGEUSDT"
+    assert "Entry 3659 -> Keluar 3689.6" in ledger.close_message(crypto, 20.0)          # only gold is shifted

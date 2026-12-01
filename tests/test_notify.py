@@ -129,7 +129,7 @@ def test_demo_messages_match_the_real_formats():
     gold = Config(symbol="XAUUSD", interval="1h")
     sig = demo_signal_text(gold, df, 1)
     sig.encode("ascii")
-    assert sig.startswith("LONG XAUUSD 1h (guna JARAK") and "TP: harga masuk +" in sig and "UJIAN: BUKAN signal sebenar" in sig
+    assert sig.startswith("LONG XAUUSD 1h\nEntry: ") and "TP: " in sig and "UJIAN: BUKAN signal sebenar" in sig
     crypto = demo_signal_text(Config(symbol="DOGEUSDT", interval="1h"), df, -1)
     assert crypto.startswith("SHORT DOGEUSDT 1h") and "Julat masuk:" in crypto and "Tamat: 24 bar" in crypto
     tp = demo_close_text(gold, df, 1, "tp")

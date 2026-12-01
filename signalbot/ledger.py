@@ -211,7 +211,10 @@ def close_message(row, cost_bps: float = 8.0, acct: dict | None = None) -> str:
         return f"TERLEPAS: {head}\nHarga buka {float(row['fill']):.5g} di luar julat masuk, tiada trade (paper)."
     label = {"tp": "TP KENA", "sl": "SL KENA", "time": "TAMAT MASA", "exit": "KELUAR (peraturan trend)"}[row["status"]]
     n = float(net_r(row, cost_bps))
-    text = (f"{label}: {head}\nEntry {float(row['fill']):.5g} -> Keluar {float(row['exit_price']):.5g} "
+    from .settings import shown
+
+    sym = row["symbol"]
+    text = (f"{label}: {head}\nEntry {shown(sym, float(row['fill'])):.5g} -> Keluar {shown(sym, float(row['exit_price'])):.5g} "
             f"({int(row['bars'])} bar)\nHasil: {float(row['gross_r']):+.2f} R (bersih {n:+.2f} R @ {cost_bps:g} bps)")
     why = row.get("why") if hasattr(row, "get") else None
     if isinstance(why, str) and why:

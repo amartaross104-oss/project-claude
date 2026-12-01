@@ -58,14 +58,19 @@ class Signal:
         mins = self.horizon * INTERVAL_MS[self.interval] // 60_000
         dur = f"{mins // 60} jam" if mins >= 60 and mins % 60 == 0 else f"{mins} minit"
         d = "LONG" if self.side == 1 else "SHORT"
-        if self.symbol == "XAUUSD":      # futures price differs from the broker's spot price: give DISTANCES
-            tp_d, sl_d = abs(self.tp - self.close), abs(self.sl - self.close)
-            up, dn = ("+", "-") if self.side == 1 else ("-", "+")
-            lines = [f"{d} XAUUSD {self.interval} (guna JARAK dari harga broker anda, bukan paras)",
-                     f"Entry ref: {self.close:.1f} (futures), julat masuk +/- {half:.1f}",
-                     f"TP: harga masuk {up} {tp_d:.1f}",
-                     f"SL: harga masuk {dn} {sl_d:.1f}",
-                     f"Tamat: {self.horizon} bar ({dur})"]
+        if self.symbol == "XAUUSD":      # actual price levels; futures price + the user's broker offset (settings)
+            from .settings import gold_offset
+
+            off = gold_offset()
+            entry = self.close + off
+            note = ("Nota: harga futures (GC=F); laraskan jika harga broker anda beza." if off == 0
+                    else f"Nota: paras sudah dilaraskan {off:+.1f} ke harga broker anda.")
+            lines = [f"{d} XAUUSD {self.interval}",
+                     f"Entry: {entry:.1f} (zon masuk {entry - half:.1f} - {entry + half:.1f})",
+                     f"TP: {self.tp + off:.1f} ({self.tp - self.close:+.1f})",
+                     f"SL: {self.sl + off:.1f} ({self.sl - self.close:+.1f})",
+                     f"Tamat: {self.horizon} bar ({dur})",
+                     note]
         else:
             lines = [f"{d} {self.symbol} {self.interval}",
                      f"Entry: {self.close:.5g}",
