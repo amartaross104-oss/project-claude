@@ -238,6 +238,42 @@ def cmd_lot(a):
     print(f"Margin diperlukan pada harga $3600: ${oz * 3600 / ac.broker_leverage:.2f} setiap entry")
 
 
+def cmd_where(a):
+    from . import paths
+
+    if a.home:                                        # used by the .cmd scripts to find the log folder
+        print(paths.HOME)
+        return
+    print(f"Folder data AI trade (rekod, akaun, pembelajaran, tetapan, log): {paths.HOME}")
+    print(f"Folder server (data pasaran dimuat turun dari Binance/Yahoo):   {paths.SERVER}")
+    print(f"Fail penunjuk: {paths.POINTER} ({'ada' if paths.POINTER.exists() else 'tiada: guna lalai folder data'})")
+
+
+def cmd_data_folder(a):
+    import os
+    from pathlib import Path
+
+    from . import paths
+
+    new_home = Path(a.path).expanduser()
+    new_server = Path(a.server).expanduser() if a.server else new_home / "server"
+    if new_home.resolve() == paths.ROOT.resolve():
+        raise SystemExit("Pilih folder lain, bukan folder kod bot.")
+    if new_home.exists() and not new_home.is_dir():
+        raise SystemExit(f"{new_home} ialah fail, bukan folder.")
+    new_home.mkdir(parents=True, exist_ok=True)
+    new_server.mkdir(parents=True, exist_ok=True)
+    rep = {"moved": [], "skipped": []} if a.no_move else paths.migrate(paths.HOME, paths.SERVER, new_home, new_server)
+    paths.write_pointer(new_home, Path(a.server).expanduser() if a.server else None)
+    print(f"Folder data AI trade : {new_home}")
+    print(f"Folder server        : {new_server}")
+    print(f"Dipindahkan {len(rep['moved'])} fail/folder" + (f", dilangkau {len(rep['skipped'])} (sudah wujud di destinasi): "
+                                                           f"{', '.join(rep['skipped'])}" if rep["skipped"] else "") + ".")
+    if os.environ.get("SIGNALBOT_HOME"):
+        print("AMARAN: pembolehubah SIGNALBOT_HOME sedang mengatasi tetapan ini. Buang ia jika mahu guna folder baharu.")
+    print("Tetapan berkuat kuasa pada larian seterusnya (tugas Task Scheduler turut mengikutnya).")
+
+
 def cmd_telegram_test(a):
     send_telegram("signalbot connected. You will receive trade signals here.")
     print("Test message sent. Check your Telegram.")
@@ -349,6 +385,14 @@ def main(argv=None):
     sp.add_argument("--cent", action=argparse.BooleanOptionalAction, default=None, help="cent account (a lot is worth 1/100)")
     sp.add_argument("--start", type=float, help="starting balance of the simulated account")
     sp.set_defaults(fn=cmd_lot)
+    sp = sub.add_parser("where", help="show where the bot keeps its files")
+    sp.add_argument("--home", action="store_true", help="print only the AI-trade folder")
+    sp.set_defaults(fn=cmd_where)
+    sp = sub.add_parser("data-folder", help="keep all AI-trade data in a folder you choose (market data in its 'server' subfolder)")
+    sp.add_argument("path", help='e.g. "C:\\Users\\Lenovo\\OneDrive\\Desktop\\AI TEST RUN"')
+    sp.add_argument("--server", help="put the market-data cache somewhere else (default: <path>\\server)")
+    sp.add_argument("--no-move", action="store_true", help="do not move existing files")
+    sp.set_defaults(fn=cmd_data_folder)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)

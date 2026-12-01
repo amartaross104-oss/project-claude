@@ -12,14 +12,14 @@ import zipfile
 import pandas as pd
 import requests
 
-from .data import DATA_DIR, HEADERS, INTERVAL_MS
+from .data import HEADERS, INTERVAL_MS, MARKET_DIR
 
 ARCHIVE = ("https://data.binance.vision/data/futures/um/monthly/fundingRate/"
            "{sym}/{sym}-fundingRate-{ym}.zip")
 
 
 def _month_file(symbol: str, ym: str):
-    return DATA_DIR / "funding" / symbol / f"{ym}.csv"
+    return MARKET_DIR / "funding" / symbol / f"{ym}.csv"
 
 
 def _download_month(symbol: str, ym: str) -> pd.DataFrame | None:

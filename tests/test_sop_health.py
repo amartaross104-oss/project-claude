@@ -99,7 +99,7 @@ def test_demo_message_is_clearly_labelled_test():
 
 def test_incremental_update_only_fetches_new_bars(tmp_path, monkeypatch):
     from signalbot import data
-    monkeypatch.setattr(data, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(data, "MARKET_DIR", tmp_path)
     idx = pd.date_range("2024-01-01", periods=10, freq="4h", tz="UTC")
     old = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 1.0}, index=idx)
     old.index.name = "time"
@@ -122,7 +122,7 @@ def test_incremental_update_only_fetches_new_bars(tmp_path, monkeypatch):
 
 def test_funding_cache_roundtrip_with_mixed_timestamps(tmp_path, monkeypatch):
     from signalbot import derivs
-    monkeypatch.setattr(derivs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(derivs, "MARKET_DIR", tmp_path)
     path = derivs._month_file("BTCUSDT", "2024-01")
     path.parent.mkdir(parents=True)
     path.write_text("time,rate\n2024-01-02 00:00:00.002000+00:00,0.0001\n"

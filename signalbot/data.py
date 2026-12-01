@@ -7,7 +7,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+from .paths import HOME as DATA_DIR       # AI-trade files (ledger, account, playbook, settings, logs)
+from .paths import SERVER as MARKET_DIR   # market data downloaded from Binance / Yahoo
 BINANCE_URL = "https://data-api.binance.vision/api/v3/klines"
 YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -88,14 +89,14 @@ def drop_unclosed(df: pd.DataFrame, interval: str) -> pd.DataFrame:
 
 
 def cache_path(symbol: str, interval: str) -> Path:
-    return DATA_DIR / f"{symbol.upper()}_{interval}.csv"
+    return MARKET_DIR / f"{symbol.upper()}_{interval}.csv"
 
 
 def fetch(symbol: str, interval: str = "1h") -> pd.DataFrame:
     symbol = symbol.upper()
     df = fetch_binance(symbol, interval) if is_crypto(symbol) else fetch_yahoo(symbol, interval)
     df = df[~df.index.duplicated()].sort_index()
-    DATA_DIR.mkdir(exist_ok=True)
+    MARKET_DIR.mkdir(parents=True, exist_ok=True)
     df.to_csv(cache_path(symbol, interval))
     return df
 

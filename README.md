@@ -154,6 +154,13 @@ Position size for gold is in LOTS: `python -m signalbot lot 0.01 [--broker-lever
 Messages show the dollar loss/gain at the SL/TP and the margin; the simulated account uses lots with real free-margin limits (entries are skipped when
 margin is missing; the balance cannot go below zero). Other symbols keep the USD-margin sizing.
 
+## Where the files live
+`python -m signalbot data-folder "C:\\Users\\Lenovo\\OneDrive\\Desktop\\AI TEST RUN"` keeps every AI-trade file there (paper_trades.csv, paper_account.csv,
+playbook.json, settings.json, state, logs) and puts the market data downloaded from Binance/Yahoo in its `server` subfolder; existing files are moved
+(never overwritten). `--server PATH` puts the market cache elsewhere (recommended outside OneDrive: the candle files are large and rewritten on
+every run); `--no-move` leaves existing files. The choice is stored in `.signalbot_home` (git-ignored, survives updates); `python -m signalbot where`
+shows what is in use. The Windows run scripts write their logs to the same folder.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)

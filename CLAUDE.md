@@ -11,7 +11,7 @@ statistically significant edge after costs.** Never claim a signal is "high prob
 - `scripts/windows/` Task Scheduler setup (`setup_task.ps1`, `setup_scalp_task.ps1`, `setup_auto_task.ps1 [-Scalp]`, `run_hidden.vbs`, `hide_windows.ps1`).
 - `.github/workflows/trend-signal.yml` daily paper trend check (sends only if repo secrets are set).
 - `docs/trading-knowledge.md` general knowledge + all measured results. READ IT before proposing new strategies.
-- Tests never write to the real `data/` folder (always pass tmp paths). Tests: `python -m pytest -q` (must stay green). Use pytest + synthetic data; add a causality test for every new feature/rule.
+- Tests never write to the real `data/` folder or to `.signalbot_home` (always pass tmp paths; read module-level locations at call time, not as default arguments). `paths.py` decides HOME (AI-trade files) vs SERVER (market cache). Tests: `python -m pytest -q` (must stay green). Use pytest + synthetic data; add a causality test for every new feature/rule.
 
 ## Commands
 `python -m signalbot fetch|backtest|health|signal|watch|scalp|trend|auto|learn|report|demo|telegram-test|chatid ...` (see `--help`).
