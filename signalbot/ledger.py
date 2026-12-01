@@ -20,8 +20,8 @@ from .data import DATA_DIR
 LEDGER_FILE = DATA_DIR / "paper_trades.csv"
 COLUMNS = ["id", "mode", "symbol", "interval", "side", "signal_time", "entry_ref", "zone_lo", "zone_hi", "tp", "sl",
            "horizon", "params", "status", "fill", "exit_time", "exit_price", "gross_r", "stop_frac", "bars", "notified",
-           "context", "why", "mfe_r", "mae_r"]
-TEXT_COLUMNS = ["id", "mode", "symbol", "interval", "signal_time", "params", "status", "exit_time", "context", "why"]
+           "context", "why", "mfe_r", "mae_r", "shadow"]
+TEXT_COLUMNS = ["id", "mode", "symbol", "interval", "signal_time", "params", "status", "exit_time", "context", "why", "shadow"]
 CLOSED = ["tp", "sl", "time", "exit"]
 FINAL = CLOSED + ["missed"]
 
@@ -146,9 +146,33 @@ def update(path, symbol: str, interval: str, df: pd.DataFrame, modes=None) -> li
         for k, v in res.items():
             led.loc[i, k] = v if not isinstance(v, pd.Timestamp) else v.isoformat()
         newly.append(led.loc[i].to_dict())
-    if newly:
+    shadowed = _fill_shadows(led, df, symbol, interval, modes)
+    if newly or shadowed:
         save(led, path)
     return newly
+
+
+def _fill_shadows(led: pd.DataFrame, df: pd.DataFrame, symbol: str, interval: str, modes) -> bool:
+    """Simulate the alternative exit profiles for entered trades whose horizon has fully passed (once per trade)."""
+    from .config import default_cost_bps
+    from .exits import shadow_pnls
+
+    sel = ((led["symbol"] == symbol) & (led["interval"] == interval) & led["status"].isin(CLOSED)
+           & led["shadow"].isna() & (led["mode"] != "trend") & led["context"].notna())
+    if modes:
+        sel &= led["mode"].isin(modes)
+    changed = False
+    for i in led.index[sel]:
+        row = led.loc[i]
+        atr = _context_of(row).get("atr")
+        if not atr:
+            continue
+        res = shadow_pnls(df, row["signal_time"], int(row["side"]), float(atr), int(row["horizon"]),
+                          default_cost_bps(symbol) / 1e4)
+        if res is not None:
+            led.loc[i, "shadow"] = json.dumps(res)
+            changed = True
+    return changed
 
 
 def _context_of(row) -> dict:

@@ -22,6 +22,8 @@ class Config:
     min_train_bars: int | None = None  # None -> 180 days of bars
     step_bars: int | None = None       # None -> 30 days of bars
     use_funding: bool = False          # crypto only: add perpetual funding-rate features
+    exit_tp: float | None = None       # learned TP distance (ATR) for the signal LEVELS only; None -> tp_mult
+    exit_sl: float | None = None       # learned SL distance (ATR); None -> tp_mult (labels/model are unaffected)
     seed: int = 42
 
     def __post_init__(self):

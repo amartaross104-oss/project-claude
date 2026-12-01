@@ -23,25 +23,7 @@ TPS, SLS = (0.75, 1.0, 1.5, 2.0, 3.0), (1.0, 1.5, 2.0, 3.0)
 BASE = (1.5, 1.5, None)
 
 
-def simulate(o, h, l, c, t, side, atr, tp_m, sl_m, horizon, be, cost_frac):
-    entry = o[t + 1]
-    tp, sl = entry + side * tp_m * atr, entry - side * sl_m * atr
-    moved = False
-    last = min(t + horizon, len(o) - 1)
-    for j in range(t + 1, last + 1):
-        hit_sl = (l[j] <= sl) if side == 1 else (h[j] >= sl)
-        hit_tp = (h[j] >= tp) if side == 1 else (l[j] <= tp)
-        if hit_sl:
-            gap = j > t + 1 and ((o[j] < sl) if side == 1 else (o[j] > sl))
-            px = o[j] if gap else sl
-            return side * (px - entry) / atr - cost_frac * entry / atr
-        if hit_tp:
-            return side * (tp - entry) / atr - cost_frac * entry / atr
-        if be is not None and not moved:
-            fav = (h[j] - entry) if side == 1 else (entry - l[j])
-            if fav >= be * atr:                      # break-even: protect the trade from the NEXT bar on
-                sl, moved = entry, True
-    return side * (c[last] - entry) / atr - cost_frac * entry / atr
+from signalbot.exits import simulate  # noqa: E402  (shared with the live shadow-profile tracker)
 
 
 def study(symbol, interval="1h"):

@@ -36,6 +36,7 @@ class Signal:
     health_line: str = ""
     blocked: str = ""              # why a model signal was NOT sent
     context: dict | None = None    # market context at the signal bar (for the "why" engine)
+    exit_note: str = ""            # e.g. "Profil TP/SL dipelajari: tp3_sl1.5"
     label: str = ""                # optional one-line warning prepended to the message
     footer: str = ""               # optional extra line (e.g. daily counter)
     atr: float = 0.0               # ATR at the signal bar (entry zone width)
@@ -58,12 +59,12 @@ class Signal:
         dur = f"{mins // 60} jam" if mins >= 60 and mins % 60 == 0 else f"{mins} minit"
         d = "LONG" if self.side == 1 else "SHORT"
         if self.symbol == "XAUUSD":      # futures price differs from the broker's spot price: give DISTANCES
-            dist = abs(self.tp - self.close)
+            tp_d, sl_d = abs(self.tp - self.close), abs(self.sl - self.close)
             up, dn = ("+", "-") if self.side == 1 else ("-", "+")
             lines = [f"{d} XAUUSD {self.interval} (guna JARAK dari harga broker anda, bukan paras)",
                      f"Entry ref: {self.close:.1f} (futures), julat masuk +/- {half:.1f}",
-                     f"TP: harga masuk {up} {dist:.1f}",
-                     f"SL: harga masuk {dn} {dist:.1f}",
+                     f"TP: harga masuk {up} {tp_d:.1f}",
+                     f"SL: harga masuk {dn} {sl_d:.1f}",
                      f"Tamat: {self.horizon} bar ({dur})"]
         else:
             lines = [f"{d} {self.symbol} {self.interval}",
@@ -75,6 +76,8 @@ class Signal:
         ctx_line = self.context_line()
         if ctx_line:
             lines.append(ctx_line)
+        if self.exit_note:
+            lines.append(self.exit_note)
         if self.label:
             lines.append(self.label)
         if self.footer:
@@ -157,9 +160,10 @@ def compute_signal(cfg: Config, refresh: bool = True, sop: "sop_mod.SOP | None" 
                 side, blocked = 0, "dipelajari: " + ", ".join(hit)
 
     close = float(ds.df["close"].iloc[-1])
-    dist = cfg.tp_mult * float(ds.atr.iloc[-1])
+    tp_dist = (cfg.exit_tp or cfg.tp_mult) * float(ds.atr.iloc[-1])
+    sl_dist = (cfg.exit_sl or cfg.tp_mult) * float(ds.atr.iloc[-1])
     return Signal(cfg.symbol, cfg.interval, ds.df.index[-1], side, close,
-                  close + side * dist if side else None, close - side * dist if side else None,
+                  close + side * tp_dist if side else None, close - side * sl_dist if side else None,
                   tuple(float(x) for x in p), cfg.horizon, cfg.risk, checks, health_line, blocked,
                   atr=float(ds.atr.iloc[-1]), context=ctx)
 
@@ -228,8 +232,15 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
         try:
             from .learn import PLAYBOOK_FILE, load_playbook
 
-            rules = load_playbook(playbook_path or PLAYBOOK_FILE).get(cfg.symbol, {}).get("rules", [])
+            entry = load_playbook(playbook_path or PLAYBOOK_FILE).get(cfg.symbol, {})
+            rules, ex = entry.get("rules", []), entry.get("exit")
+            if ex:                                        # a TP/SL profile that passed the learning guardrails
+                from dataclasses import replace
+
+                cfg = replace(cfg, exit_tp=ex["tp"], exit_sl=ex["sl"])
             sig = compute_signal(cfg, sop=sop, health_gate=health_gate, playbook_rules=rules)
+            if ex:
+                sig.exit_note = f"Profil TP/SL dipelajari: {ex['profile']}"
             sig.label, sig.style = label, style
             if track and persist:
                 _ledger_update(cfg, send, lp, fee_bps, log)

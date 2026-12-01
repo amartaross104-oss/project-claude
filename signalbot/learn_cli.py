@@ -45,6 +45,40 @@ def history_dataset(symbol: str, interval: str = "1h") -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["time", "r"] + TAG_ORDER)
 
 
+def shadow_dataset(led: pd.DataFrame, symbol: str) -> pd.DataFrame:
+    """Per trade: time + P&L (ATR units) of every exit profile, for trades whose shadow simulation is complete."""
+    c = led[(led["symbol"] == symbol) & led["shadow"].notna()]
+    rows = [{"time": pd.Timestamp(r["signal_time"]), **json.loads(r["shadow"])} for _, r in c.iterrows()]
+    return pd.DataFrame(rows)
+
+
+def exits_report(symbol: str, shadow: pd.DataFrame, apply: bool, pb_path=PLAYBOOK_FILE) -> str:
+    from .learn import EXIT_MIN_EFFECT, EXIT_MIN_N, update_exit_playbook
+
+    if len(shadow) < EXIT_MIN_N:
+        return (f"PROFIL TP/SL {symbol}: baru {len(shadow)} signal dengan simulasi lengkap; perlu sekurang-kurangnya "
+                f"{EXIT_MIN_N}. Profil sekarang kekal (base 1.5/1.5 ATR).")
+    pb = load_playbook(pb_path)
+    out = update_exit_playbook(pb, symbol, shadow, apply=apply)
+    if apply:
+        save_playbook(pb, pb_path)
+    eff = out["effects"]
+    lines = [f"PROFIL TP/SL {symbol}: {len(shadow)} signal (P&L dalam ATR, selepas yuran; beza berpasangan vs base)",
+             "  profil          purata   beza vs base  p(latih)  q    beza holdout (p)"]
+    for _, r in eff.iterrows():
+        lines.append(f"  {r['profile']:<14s} {r['mean_pnl']:+.3f}  {r['diff']:+.3f}        {r['train_p']:.3f}   {r['train_q']:.2f}  "
+                     f"{r['hold_diff']:+.3f} ({r['hold_p']:.2f})")
+    prop = out["proposal"]
+    lines.append(f"Lulus semua pagar (q<=0.10, beza>={EXIT_MIN_EFFECT} ATR, holdout positif p<=0.20): "
+                 + (f"{prop['profile']} (TP {prop['tp']} / SL {prop['sl']} ATR)" if prop else "TIADA, kekal base"))
+    if apply:
+        cur = pb.get(symbol, {}).get("exit")
+        lines.append("Profil aktif sekarang: " + (cur["profile"] if cur else "base (1.5/1.5)"))
+    else:
+        lines.append("(pratonton sahaja; guna --apply untuk memakai profil yang lulus)")
+    return "\n".join(lines)
+
+
 def effects_text(eff: pd.DataFrame, top: int = 6) -> str:
     if eff.empty:
         return "  (belum cukup trade untuk mana-mana faktor)"
@@ -86,7 +120,9 @@ def cmd_learn(a):
         return
     texts = []
     for sym in symbols:
-        if a.history:
+        if a.exits:
+            texts.append(exits_report(sym, shadow_dataset(led, sym), a.apply))
+        elif a.history:
             data = history_dataset(sym, a.interval)
             texts.append(learn_report(sym, data, a.apply, source=f"sejarah walk-forward {a.interval}"))
         else:
@@ -102,6 +138,7 @@ def add_parser(sub):
     sp = sub.add_parser("learn", help="learn which context factors separate TP from SL (with guardrails)")
     sp.add_argument("--history", metavar="SYMBOL", help="learn from the walk-forward backtest trades of SYMBOL")
     sp.add_argument("--interval", default="1h")
+    sp.add_argument("--exits", action="store_true", help="compare alternative TP/SL profiles tracked in shadow on real signals")
     sp.add_argument("--apply", action="store_true", help="save rules that pass every guardrail to data/playbook.json")
     sp.add_argument("--notify", action="store_true")
     sp.set_defaults(fn=cmd_learn)

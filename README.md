@@ -135,6 +135,12 @@ Windows: `scripts\windows\setup_auto_task.ps1` registers the hourly task.
 `python -m signalbot demo XAUUSD --interval 1h` sends a TEST signal in exactly the real autopilot format (gold: distances, market-context line);
 `--close` also sends sample TP and SL messages with the why-explanation and simulated USD result; `--dry-run` only prints.
 
+## Learning the TP/SL placement
+Every real signal is also simulated with alternative exit profiles ("shadow": `signalbot/exits.py`, e.g. TP 3 / SL 1.5 ATR) once its horizon
+has passed. `python -m signalbot learn --exits [--apply]` compares them with the baseline on the same entries (paired, train 60% /
+holdout 40%, BH-FDR, minimum gain 0.02 ATR, at least 100 signals) and only then switches the signal levels to a profile
+(stored in `data/playbook.json`, with the evidence and a retirement rule). Study script: `scripts/exit_study.py`.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)

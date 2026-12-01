@@ -124,3 +124,68 @@ def update_playbook(pb: dict, instrument: str, data: pd.DataFrame, apply: bool =
     entry["n_trades"] = int(len(data))
     entry["updated"] = now
     return {"candidates": candidates, "effects": eff}
+
+
+# ---- exit-profile learning (shadow profiles, see exits.py) -------------------------------------------------------
+EXIT_MIN_N, EXIT_MIN_EFFECT = 100, 0.02          # signals needed; minimum gain in ATR units per signal
+
+
+def exit_effects(shadow: pd.DataFrame, base: str = "base", split: float = 0.6) -> pd.DataFrame:
+    """PAIRED P&L difference (ATR units) of every profile vs the baseline on train and holdout. `shadow`: time + one column per profile."""
+    shadow = shadow.sort_values("time").reset_index(drop=True)
+    cut = int(len(shadow) * split)
+    rows = []
+    for name in [c for c in shadow.columns if c not in ("time", base)]:
+        d = (shadow[name] - shadow[base]).to_numpy(float)
+        def stat(x):
+            if len(x) < 2 or x.std(ddof=1) == 0:
+                return np.nan, np.nan
+            t = x.mean() / (x.std(ddof=1) / np.sqrt(len(x)))
+            return float(t), float(2 * (1 - NormalDist().cdf(abs(t))))
+        t_tr, p_tr = stat(d[:cut])
+        t_ho, p_ho = stat(d[cut:])
+        rows.append(dict(profile=name, n=len(d), mean_pnl=float(shadow[name].mean()), diff=float(d.mean()),
+                         train_diff=float(d[:cut].mean()), train_p=p_tr, hold_diff=float(d[cut:].mean()) if len(d) > cut else np.nan,
+                         hold_p=p_ho))
+    out = pd.DataFrame(rows)
+    if len(out):
+        out["train_q"] = bh_adjust(out["train_p"].to_numpy())
+    return out.sort_values("train_p").reset_index(drop=True) if len(out) else out
+
+
+def propose_exit(shadow: pd.DataFrame, adoptable: dict | None = None) -> tuple[dict | None, pd.DataFrame]:
+    """The best exit profile that passes every guardrail, or None."""
+    from .exits import BASE, PROFILES
+
+    ok_names = adoptable or {k: v for k, v in PROFILES.items() if v[2] is None and k != BASE}   # no break-even live
+    eff = exit_effects(shadow)
+    if eff.empty or len(shadow) < EXIT_MIN_N:
+        return None, eff
+    best = None
+    for _, r in eff.iterrows():
+        if r["profile"] not in ok_names:
+            continue
+        if not (r["train_q"] <= Q and r["train_diff"] >= EXIT_MIN_EFFECT and r["hold_diff"] > 0 and r["hold_p"] <= HOLDOUT_P):
+            continue
+        if best is None or r["diff"] > best["diff"]:
+            best = r
+    if best is None:
+        return None, eff
+    tp, sl, _ = ok_names[best["profile"]]
+    return dict(profile=best["profile"], tp=tp, sl=sl, diff=float(best["diff"]), train_q=float(best["train_q"]),
+                hold_diff=float(best["hold_diff"]), hold_p=float(best["hold_p"]), n=int(best["n"])), eff
+
+
+def update_exit_playbook(pb: dict, instrument: str, shadow: pd.DataFrame, apply: bool = False, now: str | None = None) -> dict:
+    now = now or datetime.now(timezone.utc).isoformat(timespec="minutes")
+    entry = pb.setdefault(instrument, {"rules": [], "log": []})
+    proposal, eff = propose_exit(shadow)
+    cur = entry.get("exit")
+    if cur and (not proposal or proposal["profile"] != cur["profile"]):       # evidence gone or a different winner
+        entry["log"].append(dict(time=now, change="exit retired", profile=cur["profile"], reason="no longer the supported best"))
+        entry.pop("exit")
+    if apply and proposal and not entry.get("exit"):
+        entry["exit"] = {**proposal, "since": now}
+        entry["log"].append(dict(time=now, change="exit adopted", profile=proposal["profile"], evidence=proposal))
+    entry["updated"] = now
+    return {"proposal": proposal, "effects": eff}
