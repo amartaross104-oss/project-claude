@@ -23,7 +23,7 @@ WEEKEND_FILE = DATA_DIR / "weekend_pairs.json"
 def gold_open(ts) -> bool:
     ts = pd.Timestamp(ts)
     ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
-    wd, hr = ts.dayofweek, ts.hour
+    wd, hr = ts.day_of_week, ts.hour
     if wd == 5:
         return False
     if wd == 6:
@@ -37,10 +37,10 @@ def weekend_key(ts) -> str:
     """Identifier of the weekend window a crypto-time timestamp belongs to (the Saturday date of that weekend)."""
     ts = pd.Timestamp(ts)
     ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
-    if ts.dayofweek == 6:                       # Sunday belongs to the weekend that started the day before
+    if ts.day_of_week == 6:                       # Sunday belongs to the weekend that started the day before
         ts = ts - pd.Timedelta(days=1)
-    elif ts.dayofweek < 5:                      # Monday..Friday after the gold close (Fri 21:00+) -> upcoming Saturday
-        ts = ts + pd.Timedelta(days=5 - ts.dayofweek)
+    elif ts.day_of_week < 5:                      # Monday..Friday after the gold close (Fri 21:00+) -> upcoming Saturday
+        ts = ts + pd.Timedelta(days=5 - ts.day_of_week)
     return ts.strftime("%Y-%m-%d")
 
 
@@ -55,7 +55,7 @@ def rank_crypto(candidates=CRYPTO_CANDIDATES, days: int = 60, cost_bps: float = 
         except Exception:
             continue
         a = (df["high"] - df["low"]).rolling(14).mean() / df["close"]            # simple ATR%
-        we = a[df.index.dayofweek >= 5].dropna()
+        we = a[df.index.day_of_week >= 5].dropna()
         if len(we) < 48:
             continue
         atr_pct = float(we.median())

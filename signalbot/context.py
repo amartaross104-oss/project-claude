@@ -30,7 +30,7 @@ def context_frame(df: pd.DataFrame, interval: str = "1h") -> pd.DataFrame:
     f["stretch"] = (c - c.ewm(span=20, adjust=False).mean()) / a
     f["mom3"] = (c - c.shift(3)) / a
     f["mom12"] = (c - c.shift(12)) / a
-    f["hour"], f["dow"] = df.index.hour, df.index.dayofweek
+    f["hour"], f["dow"] = df.index.hour, df.index.day_of_week
     cd = np.sign(sum(v.astype(int) for v in candlestick_patterns(df).values()))
     f["candle"] = cd
     for name, htf in (("trend_4h", "4h"), ("trend_1d", "1d")):

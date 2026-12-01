@@ -289,13 +289,15 @@ def test_build_jobs_calls_the_real_functions_correctly(tmp_path, monkeypatch, dr
     monkeypatch.setattr(settings, "load_account", lambda: Account())
     sent, photos = [], []
     args = SimpleNamespace(dry_run=dry, pairs=2, max_per_day=6, gold_interval="15m", stack=3)
-    jobs = S.build_jobs(args, sent.append, lambda p, c: photos.append((p, c)), tmp_path)
+    logged = []
+    jobs = S.build_jobs(args, sent.append, lambda p, c: photos.append((p, c)), tmp_path, log=logged.append)
     assert set(jobs) == {"auto", "daily", "weekly"}
 
     jobs["auto"]()
     (a, kw), = rec["auto"]
     assert a[1] == sent.append or a[1].__self__ is sent                    # the same send function goes through
     assert kw["gold_interval"] == "15m" and kw["stack"] == 3 and kw["k"] == 2 and kw["persist"] is (not dry)
+    assert kw["log"].__self__ is logged                                    # autopilot lines/errors reach server.log
 
     jobs["daily"]()
     (a, kw), = rec["trend"]

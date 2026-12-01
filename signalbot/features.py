@@ -48,7 +48,7 @@ def make_features(df: pd.DataFrame, extra: pd.DataFrame | None = None) -> pd.Dat
     f["range_atr"] = (h - l) / a
     f["body_atr"] = (c - o) / a
 
-    hour, dow = df.index.hour, df.index.dayofweek
+    hour, dow = df.index.hour, df.index.day_of_week
     f["hour_sin"], f["hour_cos"] = np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24)
     f["dow_sin"], f["dow_cos"] = np.sin(2 * np.pi * dow / 7), np.cos(2 * np.pi * dow / 7)
 

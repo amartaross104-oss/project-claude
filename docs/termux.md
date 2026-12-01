@@ -35,7 +35,7 @@ Disyorkan: Ubuntu dalam `proot-distro` (glibc, supaya roda aarch64 PyPI untuk li
 Dalam Ubuntu:
 
     apt update
-    apt install -y python3 python3-pip python3-venv git
+    apt install -y python3 python3-pip python3-venv git libgomp1
     git clone https://github.com/amartaross104-oss/project-claude
     cd project-claude
     python3 -m venv .venv
@@ -43,7 +43,8 @@ Dalam Ubuntu:
     pip install -r requirements.txt
     python -m pytest -q
 
-Jika `pytest` lulus, pemasangan berjaya.
+Jika `pytest` lulus, pemasangan berjaya. `libgomp1` diperlukan oleh LightGBM (tanpanya larian sebenar gagal dengan
+`libgomp.so.1: cannot open shared object file`; ditemui pada telefon sebenar). Ujian `test_lightgbm_runtime.py` melatih model LightGBM sebenar.
 
 ## 3. Token Telegram (jangan tampal dalam sembang atau repo)
 Taip sendiri pada telefon; nilai tidak dipaparkan:

@@ -226,7 +226,7 @@ class Server:
                 pass
 
 
-def build_jobs(args, send, send_photo, home: Path) -> dict:
+def build_jobs(args, send, send_photo, home: Path, log=print) -> dict:
     """The real jobs (each reuses the same code as the scheduled tasks on Windows)."""
     from types import SimpleNamespace
 
@@ -243,7 +243,7 @@ def build_jobs(args, send, send_photo, home: Path) -> dict:
 
     def auto():
         run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not dry, k=args.pairs, max_per_day=args.max_per_day,
-                 gold_interval=args.gold_interval, stack=args.stack)
+                 gold_interval=args.gold_interval, stack=args.stack, log=log)      # log -> server.log (stdout is lost in the background)
 
     def daily():
         ns = SimpleNamespace(symbols=["BTCUSDT", "ETHUSDT"], system="2", paper=True, notify=not dry, dry_run=dry, loop=False)

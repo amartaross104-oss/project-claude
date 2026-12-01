@@ -40,7 +40,7 @@ def test_trades_weeks_and_stats_are_consistent(tmp_path):
     assert len(tr) == 3 and list(tr["arah"]) == ["LONG"] * 3 and list(tr["keputusan"]) == ["TP", "SL", "TP"]
     wk = report.weekly_table(tr, ACCT.start)
     assert [d.strftime("%Y-%m-%d") for d in wk["minggu"]] == ["2026-12-07", "2026-12-14"]
-    assert all(d.dayofweek == 0 for d in wk["minggu"])                        # weeks start on Monday
+    assert all(d.day_of_week == 0 for d in wk["minggu"])                        # weeks start on Monday
     assert list(wk["trade"]) == [2, 1]                                         # Sunday 23:00 MYT vs Monday 01:00 MYT
     assert np.isclose(wk["untung_rugi"].sum(), tr["pnl"].sum())
     s = report.stats(tr, ACCT, pd.Timestamp(NOW).tz_convert(report.TZ).tz_localize(None))
