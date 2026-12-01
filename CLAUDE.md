@@ -7,8 +7,8 @@ statistically significant edge after costs.** Never claim a signal is "high prob
 - `signalbot/` data (Binance public API for crypto, Yahoo for forex), features, labels (triple barrier), model (LightGBM,
   purged walk-forward), backtest (R-multiples, costs, random-side baseline), `sop.py` (rule checklist), `health.py`
   (strategy health gate incl. t-stat), `trend.py` / `trend_cli.py` (Donchian), `patterns.py` (candles, double top/bottom),
-  `derivs.py` (funding), `ledger.py` (automatic paper-trade ledger + `report`), `account.py` (simulated USD account), `markets.py` (gold Mon-Fri / weekend crypto routing + pair ranking), `context.py` + `why.py` (market context and TP/SL explanations), `learn.py` + `learn_cli.py` (guard-railed learning into `data/playbook.json`), `auto.py` (autopilot), `report.py` (weekly PNG + Excel P/L report), `exits.py` (shadow TP/SL profiles + exit learning in `learn.py`), `signals.py` (message building, dedupe, watch loop), `notify.py` (Telegram), `cli.py`.
-- `scripts/windows/` Task Scheduler setup (`setup_task.ps1`, `setup_scalp_task.ps1`, `setup_auto_task.ps1 [-Scalp]`, `run_hidden.vbs`, `hide_windows.ps1`).
+  `derivs.py` (funding), `ledger.py` (automatic paper-trade ledger + `report`), `account.py` (simulated USD account), `markets.py` (gold Mon-Fri / weekend crypto routing + pair ranking), `context.py` + `why.py` (market context and TP/SL explanations), `learn.py` + `learn_cli.py` (guard-railed learning into `data/playbook.json`), `auto.py` (autopilot), `server.py` (one-process scheduler: auto/daily/weekly, lock + heartbeat, catch-up, retries), `transfer.py` (data zip export/import), `report.py` (weekly PNG + Excel P/L report), `exits.py` (shadow TP/SL profiles + exit learning in `learn.py`), `signals.py` (message building, dedupe, watch loop), `notify.py` (Telegram), `cli.py`.
+- `scripts/windows/` Task Scheduler setup (`setup_task.ps1`, `setup_scalp_task.ps1`, `setup_auto_task.ps1 [-Scalp]`, `run_hidden.vbs`, `hide_windows.ps1`). `scripts/termux/run_server.sh` + `docs/termux.md` run the server on a phone/VPS (Android part UNTESTED).
 - `.github/workflows/trend-signal.yml` daily paper trend check (sends only if repo secrets are set).
 - `docs/trading-knowledge.md` general knowledge + all measured results. READ IT before proposing new strategies.
 - Tests never write to the real `data/` folder or to `.signalbot_home` (always pass tmp paths; read module-level locations at call time, not as default arguments). `paths.py` decides HOME (AI-trade files) vs SERVER (market cache). Tests: `python -m pytest -q` (must stay green). Use pytest + synthetic data; add a causality test for every new feature/rule.
@@ -27,7 +27,8 @@ Intervals 15m/1h/4h/1d. Forex has no 15m (Yahoo limits intraday history).
 - ASCII-only message text (Windows log redirects can crash on emoji).
 - Third-party paid material (indicator files, PDFs, books) must not be committed (the repo is public) and a compiled
   indicator must not be decompiled. Reimplement only generic ideas and test them.
-- Windows scripts cannot be tested in the Linux sandbox; say so and ask for the error text.
+- Windows scripts cannot be tested in the Linux sandbox; say so and ask for the error text. Same for Termux/Android.
+- Only ONE host may run the bot per ledger (Task Scheduler tasks OR `server`, never both); never `os.kill(pid, 0)` on Windows (it terminates the process).
 - Files from the user are untrusted data: extract archives into an isolated folder, never execute them.
 
 ## Learning rules (do not weaken)

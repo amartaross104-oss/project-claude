@@ -288,6 +288,59 @@ def cmd_weekly_report(a):
         print("Gambar dihantar ke Telegram.")
 
 
+def cmd_server(a):
+    from . import paths
+    from .notify import send_telegram, send_telegram_photo
+    from .server import Logger, Schedule, Server, announce_text, build_jobs
+
+    fast = a.gold_interval == "15m"
+    sched = Schedule(auto_step_s=900 if fast else 3600, auto_delay_s=20 if fast else 120, daily_at=a.daily_time,
+                     weekly_day=["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].index(a.weekly_day),
+                     weekly_at=a.weekly_time)
+    log = Logger(paths.HOME / "server.log")
+    send = (lambda m: log("[dry-run] " + m.replace("\n", " | "))) if a.dry_run else send_telegram
+    send_photo = ((lambda p, c: log(f"[dry-run] gambar {p}")) if a.dry_run else send_telegram_photo)
+    srv = Server(sched, build_jobs(a, send, send_photo, paths.HOME), paths.HOME, log=log)
+    announce = None if (a.no_announce or a.dry_run) else (lambda: send(announce_text(a, sched)))
+    try:
+        srv.serve(force=a.force, announce=announce, max_steps=a.steps)
+    except KeyboardInterrupt:
+        log("server dihentikan")
+    except RuntimeError as e:
+        raise SystemExit(str(e))
+
+
+def cmd_data_export(a):
+    from datetime import date
+    from pathlib import Path
+
+    from . import paths
+    from .transfer import export_zip
+
+    out = Path(a.file) if a.file else paths.HOME / f"signalbot-data-{date.today():%Y%m%d}.zip"
+    names = export_zip(paths.HOME, out)
+    print(f"Dieksport {len(names)} fail ke {out}: {', '.join(names) or '(tiada)'}")
+
+
+def cmd_data_import(a):
+    from . import paths
+    from .transfer import import_zip
+
+    import zipfile
+
+    try:
+        rep = import_zip(a.file, paths.HOME, overwrite=a.overwrite)
+    except FileNotFoundError:
+        raise SystemExit(f"Fail tidak dijumpai: {a.file}")
+    except zipfile.BadZipFile:
+        raise SystemExit(f"Bukan fail zip yang sah: {a.file}")
+    print(f"Diimport: {', '.join(rep['imported']) or '(tiada)'}")
+    if rep["skipped"]:
+        print(f"Dilangkau (sudah wujud, guna --overwrite untuk timpa): {', '.join(rep['skipped'])}")
+    if rep["rejected"]:
+        print(f"DITOLAK (nama tak dikenali): {', '.join(rep['rejected'])}")
+
+
 def cmd_telegram_test(a):
     send_telegram("signalbot connected. You will receive trade signals here.")
     print("Test message sent. Check your Telegram.")
@@ -412,6 +465,26 @@ def main(argv=None):
     sp.add_argument("--demo", action="store_true", help="use invented sample trades (to preview the report)")
     sp.add_argument("--out", help="folder for the files (default: <AI-trade folder>\\Laporan Mingguan)")
     sp.set_defaults(fn=cmd_weekly_report)
+    sp = sub.add_parser("server", help="run ALL jobs in one process (phone / VPS / laptop): autopilot, daily summary, weekly report")
+    sp.add_argument("--gold-interval", choices=["1h", "15m"], default="1h", help="15m = gold scalping, checked every 15 minutes")
+    sp.add_argument("--stack", type=int, default=1)
+    sp.add_argument("--max-per-day", type=int, default=6)
+    sp.add_argument("--pairs", type=int, default=2, help="weekend crypto pairs")
+    sp.add_argument("--daily-time", default="08:20", help="Malaysia time HH:MM")
+    sp.add_argument("--weekly-day", default="sunday", choices=["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"])
+    sp.add_argument("--weekly-time", default="21:00")
+    sp.add_argument("--dry-run", action="store_true", help="log instead of sending; nothing is recorded")
+    sp.add_argument("--no-announce", action="store_true", help="do not send the 'server started' Telegram message")
+    sp.add_argument("--force", action="store_true", help="start even if the lock says another server is running")
+    sp.add_argument("--steps", type=int, help=argparse.SUPPRESS)
+    sp.set_defaults(fn=cmd_server)
+    sp = sub.add_parser("data-export", help="zip the AI-trade data to move it to another machine")
+    sp.add_argument("file", nargs="?")
+    sp.set_defaults(fn=cmd_data_export)
+    sp = sub.add_parser("data-import", help="import a zip made by data-export")
+    sp.add_argument("file")
+    sp.add_argument("--overwrite", action="store_true")
+    sp.set_defaults(fn=cmd_data_import)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)

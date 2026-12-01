@@ -168,6 +168,17 @@ chart) into `<AI-trade folder>\\Laporan Mingguan`; `--notify` also sends the cha
 Built from the ledger through the simulated account (so it matches `report`); times in Malaysia time, weeks Monday-Sunday.
 Windows: `setup_weekly_report_task.ps1` (default Sunday 21:00; `-Day`, `-Time`). Needs matplotlib and openpyxl (in requirements.txt).
 
+## One server for everything (phone / VPS / laptop)
+`python -m signalbot server [--gold-interval 15m --max-per-day 10 --stack 3]` runs every job in ONE process, with no Task Scheduler: the
+autopilot (hourly, or every 15 minutes with `--gold-interval 15m`, 2 minutes after the bar closes), the daily trend check + account summary (08:20)
+and the weekly chart + Excel (Sunday 21:00), all in Malaysia time (`--daily-time`, `--weekly-day`, `--weekly-time`). `--dry-run` logs instead of
+sending and records nothing. A daily/weekly job missed while the server was off is made up once on the next start (never on the very first start);
+a failed report is retried up to 3 times, 10 minutes apart; a missed autopilot check is skipped (a stale signal is worthless). A lock file
+(`server.lock`, refreshed by a heartbeat) stops a second server on the same data folder; `--force` overrides a lock you know is dead. Log: `server.log`.
+**Run ONE host at a time** (disable the Windows tasks first): two hosts with separate data folders would send duplicate messages and split the ledger.
+Moving host: `python -m signalbot data-export [file.zip]` then `data-import file.zip [--overwrite]` (only the small trade files travel, import accepts
+known file names only). Phone via Termux: see `docs/termux.md` (UNTESTED on Android); `scripts/termux/run_server.sh` is the Linux runner.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)
