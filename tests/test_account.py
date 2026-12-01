@@ -2,8 +2,9 @@ import numpy as np
 import pandas as pd
 
 from signalbot import ledger
-from signalbot.account import Account, account_text, leverage, replay
+from signalbot.account import Account, account_text, leverage, replay, safe_leverage
 
+RISK = Account(leverage=0)          # the original risk-based sizing (stop-out loses ~2% of the balance)
 IDX = pd.date_range("2026-01-01", periods=60, freq="15min", tz="UTC")
 
 
@@ -23,7 +24,7 @@ def led_from(trades):
 
 
 def test_leverage_rule():
-    a = Account()
+    a = RISK
     assert np.isclose(leverage(0.004, a), 50.0)            # 2% risk / (10% margin * 0.4% stop)
     assert np.isclose(leverage(0.055, a), 0.02 / (0.1 * 0.055))
     assert leverage(0.0001, a) == 100.0                     # capped
@@ -31,7 +32,7 @@ def test_leverage_rule():
 
 
 def test_single_win_exact_pnl_with_fee_on_notional():
-    rp = replay(led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0)]))
+    rp = replay(led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0)]), RISK)
     t = rp.trades.iloc[0]
     # margin 10, 50x -> notional 500; +0.4% move = +2.00; fee 10 bps of 500 = 0.50
     assert np.isclose(t["margin"], 10.0) and np.isclose(t["leverage"], 50.0) and np.isclose(t["notional"], 500.0)
@@ -40,7 +41,7 @@ def test_single_win_exact_pnl_with_fee_on_notional():
 
 def test_profit_is_compounded_into_the_next_trade():
     rp = replay(led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0),
-                          dict(i=6, exit_i=8, status="sl", gross_r=-1.0)]))
+                          dict(i=6, exit_i=8, status="sl", gross_r=-1.0)]), RISK)
     t2 = rp.trades.iloc[1]
     assert np.isclose(t2["margin"], 10.15)                          # 10% of 101.5, not of 100
     assert np.isclose(t2["pnl"], -(10.15 * 50 * 0.004) - 10.15 * 50 * 0.001)   # -2.03 - 0.5075
@@ -49,7 +50,7 @@ def test_profit_is_compounded_into_the_next_trade():
 
 def test_liquidation_caps_loss_at_margin_and_missed_trades_are_ignored():
     rp = replay(led_from([dict(i=0, exit_i=2, status="sl", gross_r=-30.0),     # huge gap far beyond the stop
-                          dict(i=10, status="missed", gross_r=0.0)]))
+                          dict(i=10, status="missed", gross_r=0.0)]), RISK)
     assert len(rp.trades) == 1 and rp.trades.iloc[0]["liquidated"]
     assert np.isclose(rp.trades.iloc[0]["pnl"], -10.0) and np.isclose(rp.summary["balance"], 90.0)
     assert rp.summary["liquidations"] == 1
@@ -60,14 +61,14 @@ def test_open_trades_lock_margin_and_signals_without_balance_are_skipped():
     for t in open_trades:
         t["exit_i"] = None
     led = led_from([{k: v for k, v in t.items() if k != "exit_i"} for t in open_trades])
-    rp = replay(led)
+    rp = replay(led, RISK)
     assert rp.summary["open"] == 10 and np.isclose(rp.summary["locked"], 100.0)    # 10 x $10 uses the whole balance
     assert rp.summary["skipped"] == 2
 
 
 def test_loss_streak_never_goes_below_zero_and_text_is_ascii():
     trades = [dict(i=3 * k, exit_i=3 * k + 1, status="sl", gross_r=-1.0) for k in range(20)]
-    rp = replay(led_from(trades))
+    rp = replay(led_from(trades), RISK)
     assert rp.summary["balance"] > 0 and rp.summary["pnl"] < 0 and rp.summary["wins"] == 0
     assert rp.trades["balance"].is_monotonic_decreasing
     text = account_text(led_from(trades))
@@ -80,7 +81,7 @@ def test_close_message_includes_usd_result_and_report_has_account_block(tmp_path
     led["bars"] = 2
     led["exit_price"] = 100.4
     row = led.iloc[0]
-    acct = replay(led).trades.iloc[0]
+    acct = replay(led, RISK).trades.iloc[0]
     msg = ledger.close_message(row, 10.0, acct)
     assert "UNTUNG +1.50 USD" in msg and "Baki $101.50" in msg and "x50" in msg
     p = tmp_path / "p.csv"
@@ -93,12 +94,47 @@ def test_daily_text_window_totals_and_empty_case():
     now = IDX[40]
     led = led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0),          # long before the 24h window? same day -> inside
                     dict(i=6, exit_i=8, status="sl", gross_r=-1.0)])
-    txt = daily_text(led, Account(), now=now)
+    txt = daily_text(led, RISK, now=now)
     txt.encode("ascii")
     assert txt.startswith("RINGKASAN HARIAN (paper)")
     assert "24 jam lepas: 2 trade tamat (1 menang, 1 kalah)" in txt and "Akaun $100 -> $98.96" in txt
     assert "Terbuka: 0" in txt
-    old = daily_text(led, Account(), now=IDX[40] + pd.Timedelta(days=3))
+    old = daily_text(led, RISK, now=IDX[40] + pd.Timedelta(days=3))
     assert "24 jam lepas: 0 trade tamat" in old                              # nothing finished in the last 24 hours
-    empty = daily_text(ledger.load("/nonexistent/none.csv"), Account(), now=now)
+    empty = daily_text(ledger.load("/nonexistent/none.csv"), RISK, now=now)
     assert "Bot hidup" in empty
+
+
+
+def test_high_leverage_default_sizes_bigger_but_keeps_liquidation_beyond_the_stop():
+    a = Account()                                              # default: up to 100x
+    assert a.leverage == 100.0
+    lev_gold = leverage(0.0055, a)                             # tight stop -> close to the cap
+    lev_crypto = leverage(0.015, a)                            # wider stop -> lower leverage so liquidation stays beyond it
+    assert lev_gold > 70 and lev_crypto < 45 and lev_gold > lev_crypto
+    for stop, lev in ((0.0055, lev_gold), (0.015, lev_crypto)):
+        assert 1.0 / lev - a.maint > stop                      # liquidation price is beyond the stop
+    assert np.isclose(safe_leverage(0.004, a), 1.0 / (1.3 * 0.004 + 0.005))
+    t = replay(led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0)]), a).trades.iloc[0]
+    assert t["leverage"] > 90 and 2.5 < t["pnl"] < 4.0         # a plain take profit now earns about $3, not ~$1.5
+    sl = replay(led_from([dict(i=0, exit_i=2, status="sl", gross_r=-1.0)]), a).trades.iloc[0]
+    assert -5.0 < sl["pnl"] < -4.0 and not sl["liquidated"]    # an ordinary stop-out is a loss of about $4.9, not a liquidation
+
+
+def test_liquidation_by_worst_excursion_and_by_gap():
+    a = Account()
+    led = led_from([dict(i=0, exit_i=3, status="tp", gross_r=1.0)])
+    led["mae_r"] = 0.5                                         # dipped 0.5R (0.2% against us): far from liquidation
+    ok = replay(led, a).trades.iloc[0]
+    assert not ok["liquidated"] and ok["pnl"] > 0
+    led["mae_r"] = 1.4                                         # worst excursion beyond the liquidation distance
+    hit = replay(led, a).trades.iloc[0]
+    assert hit["liquidated"] and np.isclose(hit["pnl"], -hit["margin"])        # liquidated even though the exit was a TP
+    gap = replay(led_from([dict(i=0, exit_i=3, status="sl", gross_r=-6.0)]), a).trades.iloc[0]
+    assert gap["liquidated"] and np.isclose(gap["pnl"], -gap["margin"])        # gap far through the stop: margin is lost
+
+
+def test_leverage_zero_restores_risk_based_sizing_and_text_mentions_mode():
+    assert np.isclose(leverage(0.004, Account(leverage=0)), 50.0)
+    assert "leverage tinggi" in account_text(led_from([dict(i=0, exit_i=2)]), Account())
+    assert "leverage auto" in account_text(led_from([dict(i=0, exit_i=2)]), Account(leverage=0))

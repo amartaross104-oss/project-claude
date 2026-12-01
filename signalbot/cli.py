@@ -127,7 +127,8 @@ def cmd_report(a):
 
     from .account import Account
 
-    acct = Account(start=a.start, margin_pct=a.margin_pct, risk_pct=a.risk_pct, max_lev=a.max_lev, fee_bps=a.fee_bps)
+    acct = Account(start=a.start, margin_pct=a.margin_pct, risk_pct=a.risk_pct, max_lev=a.max_lev, fee_bps=a.fee_bps,
+                   leverage=a.leverage)
     if a.daily:
         from .account import daily_text
         from .ledger import load
@@ -241,6 +242,8 @@ def main(argv=None):
     sp.add_argument("--margin-pct", type=float, default=0.10, help="share of the balance used as margin per trade")
     sp.add_argument("--risk-pct", type=float, default=0.02, help="balance lost if the stop is hit (sets the leverage)")
     sp.add_argument("--max-lev", type=float, default=100.0)
+    sp.add_argument("--leverage", type=float, default=100.0,
+                    help="leverage cap (auto-lowered so liquidation stays beyond the stop); 0 = size by --risk-pct")
     sp.add_argument("--fee-bps", type=float, default=10.0, help="round-trip fee on the notional")
     sp.set_defaults(fn=cmd_report)
     sp = sub.add_parser("auto", help="autopilot: gold Mon-Fri (market hours), chosen crypto pair on weekends")

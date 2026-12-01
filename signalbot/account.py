@@ -2,10 +2,13 @@
 
 Rules (all configurable):
   * start with `start` USD; every signal that is actually entered uses `margin_pct` of the CURRENT balance as margin;
-  * the leverage is chosen per trade so that hitting the stop loses about `risk_pct` of the balance:
-        leverage = risk_pct / (margin_pct * stop_distance), clamped to [1, max_lev];
+  * leverage: by default the HIGHEST leverage up to `leverage` (100x) whose liquidation price is still beyond the stop
+    (so a normal stop-out is not a liquidation); with leverage=0 it is instead chosen so that hitting the stop loses about
+    `risk_pct` of the balance: leverage = risk_pct / (margin_pct * stop_distance), clamped to [1, max_lev];
   * profit and loss use the position NOTIONAL (margin x leverage); fees = fee_bps of the notional per round trip;
-  * isolated margin: a trade can never lose more than its margin (liquidation); funding and slippage are ignored;
+  * isolated margin: a trade can never lose more than its margin; it is LIQUIDATED if the price ever moves against it by
+    more than 1/leverage - maintenance margin (checked with the recorded worst excursion), even if it would later have
+    reached the take profit; funding and slippage are ignored;
   * profits are compounded (the next trade is sized from the new balance); margin of open trades is locked.
 The account is recomputed from the ledger every time, so it can never drift from the recorded trades.
 """
@@ -24,8 +27,10 @@ from .ledger import CLOSED
 class Account:
     start: float = 100.0
     margin_pct: float = 0.10
-    risk_pct: float = 0.02
+    risk_pct: float = 0.02         # used only when leverage == 0
     max_lev: float = 100.0
+    leverage: float = 100.0        # target leverage cap; 0 = size by risk_pct instead
+    maint: float = 0.005           # maintenance margin (fraction of notional)
     fee_bps: float = 10.0          # round trip on the notional (about 0.05% taker per side)
     fees: dict = field(default_factory=lambda: {"XAUUSD": 3.0}, compare=False)   # per-symbol override (gold: tight spread)
 
@@ -39,9 +44,16 @@ class Replay:
     summary: dict
 
 
+def safe_leverage(stop_frac: float, acct: Account) -> float:
+    """Highest leverage whose liquidation distance (1/lev - maint) is still 30% beyond the stop distance."""
+    return 1.0 / (1.3 * stop_frac + acct.maint)
+
+
 def leverage(stop_frac: float, acct: Account) -> float:
     if not np.isfinite(stop_frac) or stop_frac <= 0:
         return 1.0
+    if acct.leverage > 0:
+        return float(max(1.0, min(acct.leverage, acct.max_lev, safe_leverage(stop_frac, acct))))
     return float(min(acct.max_lev, max(1.0, acct.risk_pct / (acct.margin_pct * stop_frac))))
 
 
@@ -72,7 +84,9 @@ def replay(led: pd.DataFrame, acct: Account = Account()) -> Replay:
             p = open_pos.pop(rid)
             move = float(r["gross_r"]) * float(r["stop_frac"])               # price move fraction in the trade's favour
             pnl = p["notional"] * move
-            liquidated = pnl <= -p["margin"]
+            mae = r.get("mae_r") if hasattr(r, "get") else np.nan
+            adverse = float(mae) * float(r["stop_frac"]) if mae is not None and np.isfinite(float(mae)) else 0.0
+            liquidated = pnl <= -p["margin"] or adverse >= (1.0 / p["lev"] - acct.maint)
             pnl = -p["margin"] if liquidated else max(pnl - p["notional"] * acct.fee_for(r["symbol"]) / 1e4, -p["margin"])
             bal += pnl
             out.append(dict(id=rid, mode=r["mode"], symbol=r["symbol"], side=int(r["side"]), status=r["status"],
@@ -95,8 +109,10 @@ def replay(led: pd.DataFrame, acct: Account = Account()) -> Replay:
 def account_text(led: pd.DataFrame, acct: Account = Account(), last: int = 8) -> str:
     rp = replay(led, acct)
     s = rp.summary
-    lines = [f"AKAUN SIMULASI: modal ${s['start']:.0f} | margin {acct.margin_pct:.0%} daripada baki | leverage auto "
-             f"(rugi ~{acct.risk_pct:.0%} jika SL, maks {acct.max_lev:g}x) | yuran {acct.fee_bps:g} bps pada nilai posisi",
+    lev_txt = (f"leverage tinggi (maks {acct.leverage:g}x, turun jika likuidasi terlalu dekat SL)" if acct.leverage > 0
+               else f"leverage auto (rugi ~{acct.risk_pct:.0%} jika SL, maks {acct.max_lev:g}x)")
+    lines = [f"AKAUN SIMULASI: modal ${s['start']:.0f} | margin {acct.margin_pct:.0%} daripada baki | {lev_txt} "
+             f"| yuran {acct.fee_bps:g} bps pada nilai posisi",
              f"  Baki ${s['balance']:.2f} | Untung/Rugi {s['pnl']:+.2f} USD ({s['ret']:+.1%}) | {s['n']} trade "
              f"(menang {s['wins']}, kalah {s['losses']}) | drawdown {s['drawdown']:.1%} | terbuka {s['open']} "
              f"(margin ${s['locked']:.2f})" + (f" | dilewati {s['skipped']}" if s["skipped"] else "")
