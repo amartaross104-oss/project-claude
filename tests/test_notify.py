@@ -119,3 +119,22 @@ def test_dry_run_previews_even_if_bar_already_sent(tmp_path, monkeypatch):
     check_once([Config(interval="4h")], sent.append, path, log=logs.append, persist=False)  # preview: shown
     assert len(sent) == 2 and any("preview" in str(x) for x in logs)
     assert signals._load_state(path)["BTCUSDT_4h"]["bar"] == sig(1).bar_time.isoformat()   # state untouched
+
+
+def test_demo_messages_match_the_real_formats():
+    from signalbot.cli import demo_close_text, demo_signal_text
+    from tests.test_signalbot import synth
+
+    df = synth(1200, seed=3)
+    gold = Config(symbol="XAUUSD", interval="1h")
+    sig = demo_signal_text(gold, df, 1)
+    sig.encode("ascii")
+    assert sig.startswith("LONG XAUUSD 1h (guna JARAK") and "TP: harga masuk +" in sig and "UJIAN: BUKAN signal sebenar" in sig
+    crypto = demo_signal_text(Config(symbol="DOGEUSDT", interval="1h"), df, -1)
+    assert crypto.startswith("SHORT DOGEUSDT 1h") and "Julat masuk:" in crypto and "Tamat: 24 bar" in crypto
+    tp = demo_close_text(gold, df, 1, "tp")
+    sl = demo_close_text(gold, df, 1, "sl")
+    for m in (tp, sl):
+        m.encode("ascii")
+        assert m.startswith("UJIAN (contoh format") and "Sebab: " in m and "Akaun simulasi: margin $" in m
+    assert "TP KENA" in tp and "UNTUNG" in tp and "SL KENA" in sl and "RUGI" in sl

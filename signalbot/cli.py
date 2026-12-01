@@ -8,7 +8,7 @@ import pandas as pd
 
 from . import data
 from .backtest import random_baseline, run_backtest
-from .config import Config
+from .config import Config, default_cost_bps
 from .model import fit_final, predict_last, walk_forward
 from .notify import find_chat_ids, send_telegram
 from .features import atr
@@ -96,15 +96,58 @@ def demo_text(cfg: Config, df, atr_s, side: int) -> str:
     return "TEST ONLY - NOT A REAL SIGNAL - DO NOT TRADE\n" + sig.message()
 
 
+def demo_signal_text(cfg: Config, df, side: int) -> str:
+    """A TEST signal in exactly the format of a real autopilot signal (incl. the market-context line)."""
+    from .context import context_for, context_frame
+
+    a = atr(df)
+    close, dist = float(df["close"].iloc[-1]), cfg.tp_mult * float(a.iloc[-1])
+    frame = context_frame(df.iloc[-3000:], cfg.interval)
+    sig = Signal(cfg.symbol, cfg.interval, df.index[-1], side, close, close + side * dist, close - side * dist,
+                 None, cfg.horizon, cfg.risk, None, "", "", atr=float(a.iloc[-1]),
+                 context=context_for(frame, len(frame) - 1, side), style="simple",
+                 label="UJIAN: BUKAN signal sebenar, jangan trade.")
+    return sig.message()
+
+
+def demo_close_text(cfg: Config, df, side: int, outcome: str = "tp") -> str:
+    """A TEST 'trade finished' message: the why-explanation and the simulated USD result, in the real format."""
+    import pandas as pd
+
+    from . import ledger as ledger_mod
+    from .account import Account, replay
+    from .context import context_for, context_frame
+    from .why import explain
+
+    a = atr(df)
+    close, dist = float(df["close"].iloc[-1]), cfg.tp_mult * float(a.iloc[-1])
+    ctx = context_for(context_frame(df.iloc[-3000:], cfg.interval), len(df.iloc[-3000:]) - 1, side)
+    stop_frac, g = dist / close, (1.0 if outcome == "tp" else -1.0)
+    path = dict(mfe_r=1.0 if outcome == "tp" else 0.15, mae_r=0.2 if outcome == "tp" else 1.0, bars=4, exit_range_atr=1.2)
+    t0 = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+    row = {c: float("nan") for c in ledger_mod.COLUMNS}
+    row.update(id="demo", mode="auto", symbol=cfg.symbol, interval=cfg.interval, side=side, signal_time=t0.isoformat(),
+               entry_ref=close, sl=close - side * dist, status=outcome, gross_r=g, stop_frac=stop_frac, fill=close,
+               exit_price=close + side * g * dist, exit_time=(t0 + pd.Timedelta(hours=4)).isoformat(), bars=4,
+               why=explain(outcome, ctx, path), mfe_r=path["mfe_r"], mae_r=path["mae_r"])
+    led = pd.DataFrame([row], columns=ledger_mod.COLUMNS)
+    acct = replay(led, Account()).trades.iloc[0]
+    return "UJIAN (contoh format, BUKAN trade sebenar)\n" + ledger_mod.close_message(led.iloc[0], default_cost_bps(cfg.symbol), acct)
+
+
 def cmd_demo(a):
     cfg = _cfg(a)
     df = data.load(cfg.symbol, cfg.interval, refresh=True)  # incremental: only new bars
-    text = demo_text(cfg, df, atr(df), 1 if a.side == "long" else -1)
-    print(text)
-    if a.dry_run:
-        return
-    send_telegram(text)
-    print("\nTest message sent. Check your Telegram.")
+    side = 1 if a.side == "long" else -1
+    texts = [demo_text(cfg, df, atr(df), side) if a.full else demo_signal_text(cfg, df, side)]
+    if a.close:                                         # also a sample TP and SL message with the why + USD result
+        texts += [demo_close_text(cfg, df, side, "tp"), demo_close_text(cfg, df, side, "sl")]
+    for text in texts:
+        print(text + "\n")
+        if not a.dry_run:
+            send_telegram(text)
+    if not a.dry_run:
+        print("Test message(s) sent. Check your Telegram.")
 
 
 SCALP_LABEL = "UNVALIDATED: backtest negatif selepas yuran. Paper / saiz kecil sahaja."
@@ -218,6 +261,8 @@ def main(argv=None):
     common(sp)
     sp.add_argument("--side", choices=["long", "short"], default="long")
     sp.add_argument("--dry-run", action="store_true", help="print only, do not send")
+    sp.add_argument("--close", action="store_true", help="also send sample TP and SL messages (why + USD result)")
+    sp.add_argument("--full", action="store_true", help="old detailed test message")
     sp.set_defaults(fn=cmd_demo)
     from .trend_cli import add_parser as _add_trend
     _add_trend(sub)

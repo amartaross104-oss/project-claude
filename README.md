@@ -131,6 +131,10 @@ plain-language 'why' (shown in the close alert). `python -m signalbot learn [--h
 separate TP from SL (train/holdout, FDR correction, minimum effect, max 3 rules) and saves blocking rules to `data/playbook.json`.
 Windows: `scripts\windows\setup_auto_task.ps1` registers the hourly task.
 
+## Test messages
+`python -m signalbot demo XAUUSD --interval 1h` sends a TEST signal in exactly the real autopilot format (gold: distances, market-context line);
+`--close` also sends sample TP and SL messages with the why-explanation and simulated USD result; `--dry-run` only prints.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)
