@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $vbs = Join-Path $PSScriptRoot "run_hidden.vbs"
 if (-not (Test-Path $vbs)) { throw "run_hidden.vbs not found next to this script" }
 
-foreach ($pair in @(@("SignalbotScalp", "run_scalp.cmd"), @("SignalbotTrendPaper", "run_trend.cmd"), @("SignalbotAuto", "run_auto.cmd"))) {
+foreach ($pair in @(@("SignalbotScalp", "run_scalp.cmd"), @("SignalbotTrendPaper", "run_trend.cmd"), @("SignalbotAuto", "run_auto.cmd"), @("SignalbotWeeklyReport", "run_weekly.cmd"))) {
   $name = $pair[0]; $runner = Join-Path $PSScriptRoot $pair[1]
   $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
   if ($task -and ($task.Actions.Arguments -match "run_auto_scalp")) { $runner = Join-Path $PSScriptRoot "run_auto_scalp.cmd" }   # keep the scalp variant

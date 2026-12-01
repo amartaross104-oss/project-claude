@@ -161,6 +161,13 @@ playbook.json, settings.json, state, logs) and puts the market data downloaded f
 every run); `--no-move` leaves existing files. The choice is stored in `.signalbot_home` (git-ignored, survives updates); `python -m signalbot where`
 shows what is in use. The Windows run scripts write their logs to the same folder.
 
+## Weekly profit/loss report (chart + Excel)
+`python -m signalbot weekly-report [--notify] [--demo]` writes `Laporan_<date>.png` (balance curve, drawdown, weekly P/L, every trade, per instrument)
+and `Laporan_<date>.xlsx` (Ringkasan with the picture, Trade with the 'why' of each trade, Mingguan with a native chart, Graf with an editable balance
+chart) into `<AI-trade folder>\\Laporan Mingguan`; `--notify` also sends the chart to Telegram; `--demo` previews it with invented trades.
+Built from the ledger through the simulated account (so it matches `report`); times in Malaysia time, weeks Monday-Sunday.
+Windows: `setup_weekly_report_task.ps1` (default Sunday 21:00; `-Day`, `-Time`). Needs matplotlib and openpyxl (in requirements.txt).
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)

@@ -274,6 +274,20 @@ def cmd_data_folder(a):
     print("Tetapan berkuat kuasa pada larian seterusnya (tugas Task Scheduler turut mengikutnya).")
 
 
+def cmd_weekly_report(a):
+    from . import paths
+    from .notify import send_telegram_photo
+    from .report import generate
+
+    out = a.out or (paths.HOME / "Laporan Mingguan")
+    res = generate(out, demo=a.demo)
+    print(res["text"])
+    print(f"\nGambar : {res['png']}\nExcel  : {res['xlsx']}")
+    if a.notify:
+        send_telegram_photo(res["png"], res["text"])
+        print("Gambar dihantar ke Telegram.")
+
+
 def cmd_telegram_test(a):
     send_telegram("signalbot connected. You will receive trade signals here.")
     print("Test message sent. Check your Telegram.")
@@ -393,6 +407,11 @@ def main(argv=None):
     sp.add_argument("--server", help="put the market-data cache somewhere else (default: <path>\\server)")
     sp.add_argument("--no-move", action="store_true", help="do not move existing files")
     sp.set_defaults(fn=cmd_data_folder)
+    sp = sub.add_parser("weekly-report", help="chart (PNG) + Excel of profit and loss, saved in the 'Laporan Mingguan' folder")
+    sp.add_argument("--notify", action="store_true", help="also send the chart to Telegram")
+    sp.add_argument("--demo", action="store_true", help="use invented sample trades (to preview the report)")
+    sp.add_argument("--out", help="folder for the files (default: <AI-trade folder>\\Laporan Mingguan)")
+    sp.set_defaults(fn=cmd_weekly_report)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)
