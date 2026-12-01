@@ -136,5 +136,66 @@ def test_demo_messages_match_the_real_formats():
     sl = demo_close_text(gold, df, 1, "sl")
     for m in (tp, sl):
         m.encode("ascii")
-        assert m.startswith("UJIAN (contoh format") and "Sebab: " in m and "Akaun simulasi: margin $" in m
+        assert m.startswith("UJIAN (contoh format") and "Sebab: " in m and "Akaun simulasi: 0.01 lot (margin $" in m
     assert "TP KENA" in tp and "UNTUNG" in tp and "SL KENA" in sl and "RUGI" in sl
+
+
+def test_stacking_allows_more_same_direction_entries_up_to_the_limit():
+    from signalbot.signals import record, should_send
+
+    first = sig(1, "2026-01-01 00:00", "15m")
+    state = {}
+    state[f"{first.symbol}_{first.interval}"] = {"bar": first.bar_time.isoformat(), "bar_ms": first.bar_time.value // 1_000_000, "side": 1}
+    nxt = sig(1, "2026-01-01 00:15", "15m")                          # next bar, same side, well inside the horizon
+    assert not should_send(nxt, state)                                  # default: no stacking
+    assert not should_send(nxt, state, open_same_side=1, max_stack=1)
+    assert should_send(nxt, state, open_same_side=1, max_stack=3)       # one open, up to three allowed
+    assert not should_send(nxt, state, open_same_side=3, max_stack=3)   # limit reached
+    assert not should_send(sig(1, "2026-01-01 00:00", "15m"), state, open_same_side=0, max_stack=3)   # same bar never twice
+    opposite = sig(-1, "2026-01-01 00:15", "15m")
+    assert should_send(opposite, state, open_same_side=3, max_stack=3)  # a reversal is always allowed
+
+
+def test_count_open_and_auto_scalping_config(tmp_path, monkeypatch):
+    from signalbot import auto, ledger
+
+    lp = tmp_path / "paper.csv"
+    t = pd.Timestamp("2026-01-05 10:00", tz="UTC")
+    for k in range(3):
+        ledger.add_signal(lp, "auto", "XAUUSD", "15m", t + pd.Timedelta(minutes=15 * k), 1, 100.0, 101.5, 98.5, 16, 99.75, 100.25)
+    ledger.add_signal(lp, "auto", "XAUUSD", "15m", t + pd.Timedelta(minutes=60), -1, 100.0, 98.5, 101.5, 16, 99.75, 100.25)
+    assert ledger.count_open(lp, "XAUUSD", "15m", 1) == 3 and ledger.count_open(lp, "XAUUSD", "15m", -1) == 1
+    assert ledger.count_open(lp, "BTCUSDT", "15m", 1) == 0
+
+    seen = []
+    monkeypatch.setattr(signals, "compute_signal", lambda cfg, **kw: (seen.append((cfg.symbol, cfg.interval, cfg.horizon)), sig(0))[1])
+    monkeypatch.setattr(signals.data_mod, "load", lambda *a, **k: pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
+    auto.run_auto(t, lambda m: None, lambda *_: None, persist=False, ledger_path=lp, state_path=tmp_path / "s.json",
+                  plan_fn=lambda now, k: {"market": "gold", "symbols": ["XAUUSD"]}, gold_interval="15m")
+    assert seen == [("XAUUSD", "15m", 16)]                              # gold scalping: 15m bars, 4 hour horizon
+    seen.clear()
+    auto.run_auto(t, lambda m: None, lambda *_: None, persist=False, ledger_path=lp, state_path=tmp_path / "s.json",
+                  plan_fn=lambda now, k: {"market": "crypto", "symbols": ["DOGEUSDT"]}, gold_interval="15m")
+    assert seen == [("DOGEUSDT", "1h", 24)]                             # weekend crypto keeps the hourly setting
+
+
+def test_gold_15m_data_is_allowed_but_forex_15m_is_not(monkeypatch):
+    import pytest
+
+    from signalbot import data
+
+    with pytest.raises(ValueError):
+        data.fetch_yahoo("EURUSD", "15m")
+    calls = {}
+
+    class R:
+        def raise_for_status(self): pass
+
+        def json(self):
+            return {"chart": {"result": [{"timestamp": [1_800_000_000, 1_800_000_900],
+                                          "indicators": {"quote": [{"open": [1, 2], "high": [2, 3], "low": [1, 1],
+                                                                    "close": [2, 3], "volume": [5, 6]}]}}]}}
+
+    monkeypatch.setattr(data.requests, "get", lambda url, params, headers, timeout: calls.update(url=url, **params) or R())
+    df = data.fetch_yahoo("XAUUSD", "15m")
+    assert len(df) == 2 and calls["interval"] == "15m" and calls["range"] == "60d" and "GC=F" in calls["url"]

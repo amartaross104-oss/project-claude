@@ -144,3 +144,46 @@ def test_leverage_zero_restores_risk_based_sizing_and_text_mentions_mode():
     assert np.isclose(leverage(0.004, Account(leverage=0)), 50.0)
     assert "leverage tinggi" in account_text(led_from([dict(i=0, exit_i=2)]), Account())
     assert "leverage auto" in account_text(led_from([dict(i=0, exit_i=2)]), Account(leverage=0))
+
+
+def gold_led(trades):
+    led = led_from(trades)
+    led["symbol"] = "XAUUSD"
+    led["entry_ref"] = 3600.0
+    led["sl"] = 3600.0 * (1 - 0.009)
+    return led
+
+
+def test_lot_mode_gold_pnl_margin_and_fee_are_exact():
+    a = Account()                                                    # gold default: 0.01 lot = 1 oz, broker leverage 100x
+    tp = replay(gold_led([dict(i=0, exit_i=2, status="tp", gross_r=1.0, stop_frac=0.009)]), a).trades.iloc[0]
+    assert tp["lots"] == 0.01 and np.isclose(tp["notional"], 3600.0) and np.isclose(tp["margin"], 36.0)
+    assert np.isclose(tp["pnl"], 3600 * 0.009 - 3600 * 0.0003)       # +$32.40 move, -$1.08 fee (3 bps of the notional)
+    sl = replay(gold_led([dict(i=0, exit_i=2, status="sl", gross_r=-1.0, stop_frac=0.009)]), a).trades.iloc[0]
+    assert np.isclose(sl["pnl"], -(3600 * 0.009) - 3600 * 0.0003) and np.isclose(sl["balance"], 100 - 33.48)
+
+
+def test_lot_mode_limits_simultaneous_entries_by_free_margin_and_cent_account_scales_down():
+    open_trades = [dict(i=k, status="open", gross_r=np.nan, stop_frac=np.nan) for k in range(5)]
+    led = gold_led([{k: v for k, v in t.items()} for t in open_trades])
+    rp = replay(led, Account())
+    assert rp.summary["open"] == 2 and rp.summary["skipped"] == 3        # 2 x $36 margin fits in $100, a third does not
+    big = replay(led, Account(start=1000.0))
+    assert big.summary["open"] == 5 and big.summary["skipped"] == 0       # a larger balance allows all five
+    five_x = replay(led, Account(broker_leverage=500.0))
+    assert five_x.summary["open"] == 5                                    # higher broker leverage = smaller margin per lot
+    cent = replay(gold_led([dict(i=0, exit_i=2, status="sl", gross_r=-1.0, stop_frac=0.009)]), Account(cent=True)).trades.iloc[0]
+    assert np.isclose(cent["notional"], 36.0) and np.isclose(cent["pnl"], -(36 * 0.009) - 36 * 0.0003)
+    crypto = replay(led_from([dict(i=0, exit_i=2, status="tp", gross_r=1.0)]), Account()).trades.iloc[0]
+    assert pd.isna(crypto["lots"])                                        # lots apply to gold only
+    off = replay(gold_led([dict(i=0, exit_i=2, status="tp", gross_r=1.0, stop_frac=0.009)]), Account(lot=0.0)).trades.iloc[0]
+    assert pd.isna(off["lots"]) and off["leverage"] > 50                  # lot=0 falls back to the USD-margin mode
+
+
+def test_lot_mode_balance_cannot_go_negative_and_text_mentions_lots():
+    led = gold_led([dict(i=3 * k, exit_i=3 * k + 1, status="sl", gross_r=-1.0, stop_frac=0.009) for k in range(6)])
+    rp = replay(led, Account())
+    assert rp.summary["balance"] >= 0 and rp.trades["balance"].is_monotonic_decreasing
+    text = account_text(led, Account())
+    text.encode("ascii")
+    assert "emas: 0.01 lot = 1 auns" in text and "0.01 lot (margin $" in text

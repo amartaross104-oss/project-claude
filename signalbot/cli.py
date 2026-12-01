@@ -131,7 +131,9 @@ def demo_close_text(cfg: Config, df, side: int, outcome: str = "tp") -> str:
                exit_price=close + side * g * dist, exit_time=(t0 + pd.Timedelta(hours=4)).isoformat(), bars=4,
                why=explain(outcome, ctx, path), mfe_r=path["mfe_r"], mae_r=path["mae_r"])
     led = pd.DataFrame([row], columns=ledger_mod.COLUMNS)
-    acct = replay(led, Account()).trades.iloc[0]
+    from .settings import load_account
+
+    acct = replay(led, load_account()).trades.iloc[0]
     return "UJIAN (contoh format, BUKAN trade sebenar)\n" + ledger_mod.close_message(led.iloc[0], default_cost_bps(cfg.symbol), acct)
 
 
@@ -170,8 +172,12 @@ def cmd_report(a):
 
     from .account import Account
 
-    acct = Account(start=a.start, margin_pct=a.margin_pct, risk_pct=a.risk_pct, max_lev=a.max_lev, fee_bps=a.fee_bps,
-                   leverage=a.leverage)
+    from .settings import load_account
+
+    saved = load_account()
+    acct = Account(start=a.start if a.start != 100.0 else saved.start, margin_pct=a.margin_pct, risk_pct=a.risk_pct,
+                   max_lev=a.max_lev, fee_bps=a.fee_bps, leverage=a.leverage, lot=saved.lot,
+                   broker_leverage=saved.broker_leverage, cent=saved.cent)
     if a.daily:
         from .account import daily_text
         from .ledger import load
@@ -193,10 +199,12 @@ def cmd_auto(a):
 
     send = (lambda m: print("[dry-run]\n" + m)) if a.dry_run else send_telegram
     while True:
-        run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not a.dry_run, k=a.pairs, max_per_day=a.max_per_day)
+        run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not a.dry_run, k=a.pairs, max_per_day=a.max_per_day,
+                 gold_interval=a.gold_interval, stack=a.stack)
         if a.once or a.dry_run:
             return
-        _time.sleep(max(60, 3600 - _time.time() % 3600 + 120))
+        step = 900 if a.gold_interval == "15m" else 3600
+        _time.sleep(max(60, step - _time.time() % step + 20))
 
 
 def cmd_gold_offset(a):
@@ -208,6 +216,26 @@ def cmd_gold_offset(a):
     else:
         print(f"Offset emas semasa: {gold_offset():+.2f}  (harga broker = harga futures + offset)")
     print("Cara kira: offset = harga broker anda - harga 'Entry' dalam mesej, pada masa yang sama.")
+
+
+def cmd_lot(a):
+    from .settings import load_account, set_value
+
+    if a.lot is not None:
+        set_value("lot", a.lot)
+    if a.broker_leverage is not None:
+        set_value("broker_leverage", a.broker_leverage)
+    if a.cent is not None:
+        set_value("cent", a.cent)
+    if a.start is not None:
+        set_value("start", a.start)
+    ac = load_account()
+    oz = ac.lot * ac.lot_oz * (0.01 if ac.cent else 1.0)
+    print(f"Saiz emas: {ac.lot:g} lot{' (cent)' if ac.cent else ''} = {oz:g} auns | leverage broker {ac.broker_leverage:g}x | modal simulasi ${ac.start:g}")
+    print(f"Setiap $1 pergerakan harga emas = ${oz:g}. Contoh rugi jika SL kena:")
+    for stop in (5, 10, 20, 32):
+        print(f"  SL ${stop:>2}: rugi ${oz * stop:.2f}  ({oz * stop / ac.start:.0%} daripada ${ac.start:g})")
+    print(f"Margin diperlukan pada harga $3600: ${oz * 3600 / ac.broker_leverage:.2f} setiap entry")
 
 
 def cmd_telegram_test(a):
@@ -307,12 +335,20 @@ def main(argv=None):
     sp.add_argument("--dry-run", action="store_true", help="print instead of sending; nothing is recorded")
     sp.add_argument("--pairs", type=int, default=2, help="how many weekend crypto pairs")
     sp.add_argument("--max-per-day", type=int, default=6)
+    sp.add_argument("--gold-interval", choices=["1h", "15m"], default="1h", help="15m = gold scalping (needs a 15-minute task)")
+    sp.add_argument("--stack", type=int, default=1, help="max same-direction entries open at once per instrument")
     sp.set_defaults(fn=cmd_auto)
     from .learn_cli import add_parser as _add_learn
     _add_learn(sub)
     sp = sub.add_parser("gold-offset", help="make gold levels match your broker (broker price - futures price)")
     sp.add_argument("value", type=float, nargs="?", help="e.g. 7.7 ; omit to show the current value")
     sp.set_defaults(fn=cmd_gold_offset)
+    sp = sub.add_parser("lot", help="gold position size in lots (e.g. 0.01) for messages and the simulated account")
+    sp.add_argument("lot", type=float, nargs="?", help="lots per entry, e.g. 0.01 ; omit to show the current settings")
+    sp.add_argument("--broker-leverage", type=float, help="your broker account leverage, e.g. 100 or 500")
+    sp.add_argument("--cent", action=argparse.BooleanOptionalAction, default=None, help="cent account (a lot is worth 1/100)")
+    sp.add_argument("--start", type=float, help="starting balance of the simulated account")
+    sp.set_defaults(fn=cmd_lot)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)
     sub.add_parser("chatid", help="find your TELEGRAM_CHAT_ID").set_defaults(fn=cmd_chatid)
     a = ap.parse_args(argv)

@@ -46,12 +46,12 @@ def fetch_binance(symbol: str, interval: str = "1h", years: float | None = None,
 
 
 def fetch_yahoo(symbol: str, interval: str = "1h", range_: str | None = None) -> pd.DataFrame:
-    if interval == "15m":
+    if interval == "15m" and symbol not in YAHOO_TICKERS:
         raise ValueError("Forex 15m is not supported: Yahoo only keeps ~60 days of intraday data")
-    if interval not in ("1h", "1d"):  # Yahoo has no 4h bars: build them from 1h
+    if interval not in ("1h", "1d", "15m"):  # Yahoo has no 4h bars: build them from 1h
         return resample(fetch_yahoo(symbol, "1h", range_), interval)
     # Yahoo limits 1h data to the last ~730 days; daily data goes back 10+ years.
-    range_ = range_ or ("10y" if interval == "1d" else "730d")
+    range_ = range_ or ("10y" if interval == "1d" else "60d" if interval == "15m" else "730d")
     r = requests.get(
         YAHOO_URL.format(ticker=YAHOO_TICKERS.get(symbol, f"{symbol}=X")),
         params={"interval": interval, "range": range_},
@@ -113,9 +113,9 @@ def update(symbol: str, interval: str = "1h") -> pd.DataFrame:
         if is_crypto(symbol):
             new = fetch_binance(symbol, interval, start_ms=int(old.index[-1].timestamp() * 1000))
         elif age <= pd.Timedelta(days=5):
-            daily = interval == "1d"
-            new = fetch_yahoo(symbol, interval, "1mo" if daily else "10d")
-            new = new if daily else new.iloc[2:]  # resampled first buckets may be partial
+            native = interval in ("1d", "15m", "1h")
+            new = fetch_yahoo(symbol, interval, "1mo" if interval == "1d" else "10d")
+            new = new if native else new.iloc[2:]  # resampled first buckets may be partial
         else:
             return fetch(symbol, interval)
     except requests.RequestException:

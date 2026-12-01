@@ -19,13 +19,15 @@ def open_trade_targets(path) -> set[tuple[str, str]]:
 
 
 def run_auto(now, send, log=print, persist: bool = True, k: int = 2, interval: str = "1h", max_per_day: int = 6,
-             ledger_path=None, state_path=None, plan_fn=markets.plan) -> dict:
+             ledger_path=None, state_path=None, plan_fn=markets.plan, gold_interval: str | None = None,
+             stack: int = 1) -> dict:
     lp = ledger_path or ledger_mod.LEDGER_FILE
     p = plan_fn(now, k)
     log(f"[auto] {pd.Timestamp(now):%Y-%m-%d %H:%M} UTC -> {p['market']}: {', '.join(p['symbols'])}")
-    cfgs = [Config(symbol=s, interval=interval) for s in p["symbols"]]
+    itv = gold_interval if (p["market"] == "gold" and gold_interval) else interval
+    cfgs = [Config(symbol=s, interval=itv, horizon=16 if itv == "15m" else None) for s in p["symbols"]]   # scalping: 4 h horizon
     kw = dict(persist=persist, max_per_day=max_per_day, label=AUTO_LABEL, style="simple", track=True, mode="auto",
-              ledger_path=lp, log=log)
+              ledger_path=lp, log=log, max_stack=stack)
     if state_path is not None:
         kw["state_path"] = state_path
     for cfg in cfgs:                                # one instrument at a time; its fee shown in the close message

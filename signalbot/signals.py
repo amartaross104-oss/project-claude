@@ -68,9 +68,16 @@ class Signal:
             lines = [f"{d} XAUUSD {self.interval}",
                      f"Entry: {entry:.1f} (zon masuk {entry - half:.1f} - {entry + half:.1f})",
                      f"TP: {self.tp + off:.1f} ({self.tp - self.close:+.1f})",
-                     f"SL: {self.sl + off:.1f} ({self.sl - self.close:+.1f})",
-                     f"Tamat: {self.horizon} bar ({dur})",
-                     note]
+                     f"SL: {self.sl + off:.1f} ({self.sl - self.close:+.1f})"]
+            from .settings import load_account
+
+            acct = load_account()
+            if acct.lot > 0:                       # position size in LOTS with the dollar risk it implies
+                oz = acct.lot * acct.lot_oz * (0.01 if acct.cent else 1.0)
+                lines.append(f"Lot {acct.lot:g}{' (cent)' if acct.cent else ''}: rugi ~${oz * abs(self.sl - self.close):.2f} jika SL, "
+                             f"untung ~${oz * abs(self.tp - self.close):.2f} jika TP, margin ~${oz * self.close / acct.broker_leverage:.2f} "
+                             f"({acct.broker_leverage:g}x)")
+            lines += [f"Tamat: {self.horizon} bar ({dur})", note]
         else:
             lines = [f"{d} {self.symbol} {self.interval}",
                      f"Entry: {self.close:.5g}",
@@ -180,7 +187,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def should_send(sig: Signal, state: dict) -> bool:
+def should_send(sig: Signal, state: dict, open_same_side: int = 0, max_stack: int = 1) -> bool:
     """Send only real signals, once per bar, and not while a same-side trade is still 'open'."""
     if sig.side == 0:
         return False
@@ -189,6 +196,8 @@ def should_send(sig: Signal, state: dict) -> bool:
         return True
     if last["bar"] == sig.bar_time.isoformat():
         return False
+    if max_stack > 1 and last["side"] == sig.side and open_same_side < max_stack:
+        return True                                   # stacking: another entry in the same direction is allowed
     bar_ms = INTERVAL_MS[sig.interval]
     bars_since = (sig.bar_time.value // 1_000_000 - last["bar_ms"]) // bar_ms
     return not (last["side"] == sig.side and bars_since < sig.horizon)
@@ -213,9 +222,11 @@ def _ledger_update(cfg: Config, send, path, fee_bps: float, log) -> None:
     done = []
     by_id = {}
     if newly:
-        rp = account_mod.replay(ledger_mod.load(path)).trades
+        from .settings import load_account
+
+        rp = account_mod.replay(ledger_mod.load(path), load_account()).trades
         by_id = {r["id"]: r for _, r in rp.iterrows()}
-        account_mod.save_csv(ledger_mod.load(path), Path(path).with_name("paper_account.csv"))
+        account_mod.save_csv(ledger_mod.load(path), Path(path).with_name("paper_account.csv"), load_account())
     for row in newly:
         log(f"[paper] {row['symbol']} {row['status']} {float(row['gross_r']):+.2f} R")
         try:
@@ -231,7 +242,7 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
                persist: bool = True, sop=None, health_gate: bool = False,
                max_per_day: int | None = None, label: str = "", style: str = "full",
                track: bool = False, mode: str = "ml", ledger_path=None, fee_bps: float = 8.0,
-               playbook_path=None) -> None:
+               playbook_path=None, max_stack: int = 1) -> None:
     lp = ledger_path or ledger_mod.LEDGER_FILE
     for cfg in cfgs:
         try:
@@ -250,7 +261,8 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
             if track and persist:
                 _ledger_update(cfg, send, lp, fee_bps, log)
             state = _load_state(state_path)
-            ok = should_send(sig, state)
+            open_same = ledger_mod.count_open(lp, sig.symbol, sig.interval, sig.side) if (track and max_stack > 1) else 0
+            ok = should_send(sig, state, open_same, max_stack)
             preview_dup = (not persist) and (not ok) and sig.side != 0
             if preview_dup:  # dry-run is a preview: show the message even if this bar was already sent
                 log("[preview] this bar was already sent earlier; showing the message anyway")

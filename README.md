@@ -146,6 +146,14 @@ Gold signals are computed on COMEX futures (GC=F) prices; the message shows actu
 If your broker's price differs, run `python -m signalbot gold-offset 7.7` (offset = broker price - the 'Entry' price in the message, read at the same moment):
 all gold levels in the messages are then shifted by it. Only the displayed text changes; ledger, account and backtests stay in futures prices.
 
+## Gold scalping, lots and stacking
+`python -m signalbot auto --once --gold-interval 15m --max-per-day 10 --stack 3`: gold on 15-minute bars (Yahoo GC=F keeps only 60 days of 15m data,
+so a model is trained on that window) with a 4 hour horizon; `--stack N` allows up to N same-direction entries open at once.
+Windows: `setup_auto_task.ps1 -Scalp` registers the 15-minute task (`run_auto_scalp.cmd`).
+Position size for gold is in LOTS: `python -m signalbot lot 0.01 [--broker-leverage 500] [--cent] [--start 100]`. 0.01 lot = 1 oz, so each $1 move = $1.
+Messages show the dollar loss/gain at the SL/TP and the margin; the simulated account uses lots with real free-margin limits (entries are skipped when
+margin is missing; the balance cannot go below zero). Other symbols keep the USD-margin sizing.
+
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).
 `demo` takes ~1-2 s, `watch` waits 5 s after a bar closes for crypto (Binance candles are final immediately)

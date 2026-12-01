@@ -192,6 +192,13 @@ def _why_text(status: str, ctx: dict, path: dict | None) -> str:
     return explain(status, ctx, path) if ctx else f"{status}. (tiada konteks direkod untuk signal ini)"
 
 
+def count_open(path, symbol: str, interval: str, side: int) -> int:
+    """How many trades of this instrument and direction are still running (used to limit stacking)."""
+    led = load(path)
+    return int(((led["symbol"] == symbol) & (led["interval"] == interval) & (led["side"] == side)
+                & (led["status"] == "open")).sum())
+
+
 def mark_notified(path, ids) -> None:
     led = load(path)
     led.loc[led["id"].isin(ids), "notified"] = True
@@ -220,7 +227,10 @@ def close_message(row, cost_bps: float = 8.0, acct: dict | None = None) -> str:
     if isinstance(why, str) and why:
         text += f"\nSebab: {why}"
     if acct is not None:
-        text += (f"\nAkaun simulasi: margin ${acct['margin']:.2f} x{acct['leverage']:.0f} -> "
+        lots = acct.get("lots") if hasattr(acct, "get") else None
+        size = (f"{float(lots):g} lot (margin ${acct['margin']:.2f})" if lots is not None and lots == lots
+                else f"margin ${acct['margin']:.2f} x{acct['leverage']:.0f}")
+        text += (f"\nAkaun simulasi: {size} -> "
                  f"{'UNTUNG' if acct['pnl'] > 0 else 'RUGI'} {acct['pnl']:+.2f} USD | Baki ${acct['balance']:.2f}")
     return text
 

@@ -7,7 +7,9 @@ if (-not (Test-Path $vbs)) { throw "run_hidden.vbs not found next to this script
 
 foreach ($pair in @(@("SignalbotScalp", "run_scalp.cmd"), @("SignalbotTrendPaper", "run_trend.cmd"), @("SignalbotAuto", "run_auto.cmd"))) {
   $name = $pair[0]; $runner = Join-Path $PSScriptRoot $pair[1]
-  if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+  $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+  if ($task -and ($task.Actions.Arguments -match "run_auto_scalp")) { $runner = Join-Path $PSScriptRoot "run_auto_scalp.cmd" }   # keep the scalp variant
+  if ($task) {
     $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$vbs`" `"$runner`"" `
               -WorkingDirectory $PSScriptRoot
     Set-ScheduledTask -TaskName $name -Action $action | Out-Null
