@@ -127,9 +127,15 @@ def test_liquidation_by_worst_excursion_and_by_gap():
     led["mae_r"] = 0.5                                         # dipped 0.5R (0.2% against us): far from liquidation
     ok = replay(led, a).trades.iloc[0]
     assert not ok["liquidated"] and ok["pnl"] > 0
-    led["mae_r"] = 1.4                                         # worst excursion beyond the liquidation distance
-    hit = replay(led, a).trades.iloc[0]
-    assert hit["liquidated"] and np.isclose(hit["pnl"], -hit["margin"])        # liquidated even though the exit was a TP
+    led["mae_r"] = 1.4                                         # a TP trade cannot really exceed 1R against it: capped, safe
+    assert not replay(led, a).trades.iloc[0]["liquidated"]
+    sl_wick = led_from([dict(i=0, exit_i=3, status="sl", gross_r=-1.0)])
+    sl_wick["mae_r"] = 3.0                                     # exit-bar wick far below the stop: the stop order exited at the stop
+    assert not replay(sl_wick, a).trades.iloc[0]["liquidated"]
+    tight = Account(leverage=100.0, maint=0.0, max_lev=500.0)  # (maint 0, so liquidation is 1/lev away) with a wider stop
+    wide = led_from([dict(i=0, exit_i=3, status="time", gross_r=0.1, stop_frac=0.0005)])
+    wide["mae_r"] = 0.95                                       # 100x at a 0.05% stop: liquidation distance 1% >> stop, fine
+    assert not replay(wide, tight).trades.iloc[0]["liquidated"]
     gap = replay(led_from([dict(i=0, exit_i=3, status="sl", gross_r=-6.0)]), a).trades.iloc[0]
     assert gap["liquidated"] and np.isclose(gap["pnl"], -gap["margin"])        # gap far through the stop: margin is lost
 

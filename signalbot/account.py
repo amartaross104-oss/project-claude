@@ -85,7 +85,12 @@ def replay(led: pd.DataFrame, acct: Account = Account()) -> Replay:
             move = float(r["gross_r"]) * float(r["stop_frac"])               # price move fraction in the trade's favour
             pnl = p["notional"] * move
             mae = r.get("mae_r") if hasattr(r, "get") else np.nan
-            adverse = float(mae) * float(r["stop_frac"]) if mae is not None and np.isfinite(float(mae)) else 0.0
+            adverse = 0.0
+            if mae is not None and np.isfinite(float(mae)):
+                # The recorded worst excursion includes the wick of the exit bar, but a stop order exits AT the stop:
+                # before the exit the price cannot have gone further than the stop (unless it gapped through it).
+                cap = max(1.0, -float(r["gross_r"])) if float(r["gross_r"]) < 0 else 1.0
+                adverse = min(float(mae), cap) * float(r["stop_frac"])
             liquidated = pnl <= -p["margin"] or adverse >= (1.0 / p["lev"] - acct.maint)
             pnl = -p["margin"] if liquidated else max(pnl - p["notional"] * acct.fee_for(r["symbol"]) / 1e4, -p["margin"])
             bal += pnl
