@@ -1,8 +1,11 @@
-# Menjalankan server di telefon (Termux) - BELUM DIUJI pada Android
+# Menjalankan server di telefon (Termux)
 
-**Status jujur:** kod `server`, `data-export` dan `data-import` diuji (ujian unit + larian sebenar di Linux). Bahagian **Android/Termux di bawah
-tidak dapat diuji dari sandbox**; ia berdasarkan dokumentasi umum dan ingatan, bukan larian sebenar pada POCO F5 Pro. Pemasangan
-`numpy/pandas/scikit-learn/lightgbm` pada Android ialah bahagian paling berisiko. Jika satu langkah gagal, salin **teks ralat penuh** dan hantar.
+**Status jujur:** diuji pada SATU telefon (POCO F5 Pro, HyperOS): pemasangan dalam `proot-distro` Ubuntu, `pytest`, ujian kering, mesej
+Telegram, import data melalui bot Telegram, dan server berjalan di latar dalam `tmux` (kitaran 15 minit tanpa ralat selama lebih kurang
+satu jam). **Belum diuji:** daya tahan semalaman dengan skrin mati, selepas telefon dimulakan semula (Termux:Boot), dan sama ada
+HyperOS akhirnya mematikan Termux. Pelajaran daripada ujian itu: LightGBM memerlukan `libgomp1`; fail bukan media tidak dapat dibaca
+Termux dari folder Muat Turun pada telefon itu (gunakan `data-import --from-telegram`). Jika satu langkah gagal, salin **teks ralat penuh**.
+Salin dan tampal arahan; jangan menaip dengan tangan (satu huruf salah, contohnya `script` bukan `scripts`, menyebabkan "No such file").
 
 ## Peraturan utama: SATU hos sahaja
 Laptop dan telefon **tidak boleh** menjalankan bot serentak pada data yang berasingan: mesej Telegram akan berganda dan buku rekod (ledger)
@@ -77,15 +80,24 @@ mesej zip itu daripada chat. Import tidak menimpa fail sedia ada kecuali `--over
 Cara lain (TIDAK berjaya pada telefon pertama yang dicuba): salin zip ke `~/storage/downloads` (`termux-setup-storage`) atau kongsi fail
 ke Termux. Android 11+ mungkin menyembunyikan fail bukan media daripada Termux; punca sebenar tidak disahkan.
 
-## 6. Jalankan
-Dari Termux (bukan Ubuntu), sama seperti tugas scalping Windows:
+## 6. Jalankan (diuji)
+Dari Termux (bukan Ubuntu; baris `$`). `pkg install -y tmux` sekali sahaja. Kemudian:
 
-    termux-wake-lock
-    proot-distro login ubuntu -- bash project-claude/scripts/termux/run_server.sh --gold-interval 15m --max-per-day 10 --stack 3
+    tmux new -s bot
 
-Log: `project-claude/data/server.log`. Hentikan dengan Ctrl+C. Untuk berjalan di latar, jalankan dalam `tmux` (`pkg install tmux`).
-Mula sendiri selepas reboot (pilihan): letak skrip yang menjalankan dua baris di atas dalam `~/.termux/boot/` (Termux:Boot) dan buka aplikasi
-Termux:Boot sekali.
+Dalam `tmux`, sama seperti tugas scalping Windows:
+
+    termux-wake-lock; proot-distro login ubuntu -- bash project-claude/scripts/termux/run_server.sh --gold-interval 15m --max-per-day 10 --stack 3
+
+Server mengumumkan dirinya ke Telegram, kemudian menyemak setiap 15 minit (baris `[skip] ... model not confident` ialah normal). Tinggalkan
+di latar: tekan CTRL, `b`, kemudian `d` (muncul `[detached (from session bot)]`). Lihat semula: `tmux attach -t bot` (jika skrin kosong dengan
+`[3/28]` di penjuru, tekan `q` untuk keluar dari mod skrol). Hentikan: attach, kemudian Ctrl+C.
+Semak log tanpa attach:
+
+    proot-distro login ubuntu -- tail -n 20 project-claude/data/server.log
+
+Selepas telefon dimulakan semula server TIDAK bermula sendiri (Termux:Boot belum disediakan atau diuji): ulang `tmux new -s bot` dan arahan di atas.
+Jika Termux dimatikan secara paksa dan server enggan bermula kerana kunci lama, tunggu 3 minit atau tambah `--force` pada arahan.
 
 ## Alternatif: VPS
 Pelayan Linux kecil berjalan 24 jam tanpa tetapan bateri. Langkah `git clone`, `pip install`, token dan `run_server.sh` sama (tanpa proot/Termux).
