@@ -82,3 +82,132 @@ def test_cli_export_import_use_the_current_home_and_report_bad_files(tmp_path, m
     notzip.write_text("not a zip")
     with pytest.raises(SystemExit, match="zip yang sah"):
         cli.main(["data-import", str(notzip)])
+
+
+# ------------------------------------------------------------------------------ import via the Telegram bot
+import io
+import json as _json
+
+import requests
+
+from signalbot import notify
+
+TOKEN = "123456:SECRET-TOKEN"
+
+
+class FakeResp:
+    def __init__(self, payload=None, content=b"", status=200, url=""):
+        self.payload, self.content, self.status, self.url = payload, content, status, url
+
+    def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise requests.HTTPError(f"{self.status} Client Error: Unauthorized for url: {self.url}")
+
+    def iter_content(self, n):
+        yield self.content
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def telegram(monkeypatch, updates, content=b"", status=200):
+    """Route requests.get like the Bot API (getUpdates / getFile / file download) and record the calls."""
+    calls = []
+
+    def fake_get(url, params=None, **kw):
+        calls.append((url, params))
+        if "/getUpdates" in url:
+            return FakeResp({"ok": True, "result": updates}, status=status, url=url)
+        if "/getFile" in url:
+            return FakeResp({"ok": True, "result": {"file_path": "documents/file_7.zip"}}, url=url)
+        assert "/file/bot" in url and url.endswith("documents/file_7.zip")
+        return FakeResp(content=content, url=url)
+    monkeypatch.setattr(notify.requests, "get", fake_get)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    return calls
+
+
+def upd(uid, chat, name=None, size=1000, fid=None):
+    msg = {"chat": {"id": chat}}
+    if name:
+        msg["document"] = {"file_id": fid or f"F{uid}", "file_name": name, "file_size": size}
+    else:
+        msg["text"] = "hai"
+    return {"update_id": uid, "message": msg}
+
+
+def zip_bytes(members):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, t in members.items():
+            z.writestr(n, t)
+    return buf.getvalue()
+
+
+def test_latest_document_ignores_strangers_wrong_names_and_big_files(monkeypatch):
+    updates = [upd(10, 42, "signalbot-data-old.zip"),
+               upd(12, 42, "signalbot-data-new.zip", fid="NEW"),
+               upd(13, 99, "signalbot-data-evil.zip"),               # a stranger messaged the bot: newest, but not the owner
+               upd(14, 42, "photo.jpg"), upd(15, 42, "signalbot-data-big.zip", size=50_000_000), upd(16, 42)]
+    calls = telegram(monkeypatch, updates)
+    doc = notify.latest_document(42)
+    assert doc["file_id"] == "NEW" and doc["name"] == "signalbot-data-new.zip"
+    assert calls[0][1]["offset"] == -100                             # newest 100 pending updates, not the oldest 100
+    telegram(monkeypatch, [upd(1, 99, "signalbot-data-x.zip"), upd(2, 42, "notes.txt")])
+    assert notify.latest_document(42) is None
+
+
+def test_cli_import_from_telegram_end_to_end(tmp_path, monkeypatch, capsys):
+    data = zip_bytes({"paper_trades.csv": "id,x\n1,2\n", "playbook.json": "{}"})
+    calls = telegram(monkeypatch, [upd(5, 42, "signalbot-data-20261202.zip", size=len(data))], content=data)
+    monkeypatch.setattr(paths, "HOME", tmp_path / "phone")
+    cli.main(["data-import", "--from-telegram"])
+    out = capsys.readouterr().out
+    assert (tmp_path / "phone" / "paper_trades.csv").read_text() == "id,x\n1,2\n" and (tmp_path / "phone" / "playbook.json").exists()
+    assert "Memuat turun signalbot-data-20261202.zip" in out and "paper_trades.csv" in out and TOKEN not in out
+    assert [c[0].rsplit("/", 1)[-1] for c in calls] == ["getUpdates", "getFile", "file_7.zip"]
+    cli.main(["data-import", "--from-telegram"])                    # second time: nothing is overwritten
+    assert "Dilangkau" in capsys.readouterr().out
+
+
+def test_cli_import_from_telegram_reports_when_nothing_was_sent(tmp_path, monkeypatch):
+    telegram(monkeypatch, [])
+    monkeypatch.setattr(paths, "HOME", tmp_path)
+    with pytest.raises(SystemExit, match="Tiada fail signalbot-data"):
+        cli.main(["data-import", "--from-telegram"])
+    monkeypatch.delenv("TELEGRAM_CHAT_ID")
+    with pytest.raises(SystemExit, match="TELEGRAM_CHAT_ID"):
+        cli.main(["data-import", "--from-telegram"])
+
+
+def test_telegram_errors_never_print_the_bot_token(tmp_path, monkeypatch):
+    telegram(monkeypatch, [], status=401)
+    monkeypatch.setattr(paths, "HOME", tmp_path)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["data-import", "--from-telegram"])
+    msg = str(e.value)
+    assert msg.startswith("Ralat Telegram") and TOKEN not in msg and "<token>" in msg and "SECRET" not in msg
+
+
+def test_a_malicious_zip_from_telegram_is_still_filtered(tmp_path, monkeypatch, capsys):
+    data = zip_bytes({"../escaped.txt": "x", "run_me.py": "print(1)", "settings.json": "{}"})
+    telegram(monkeypatch, [upd(5, 42, "signalbot-data-x.zip", size=len(data))], content=data)
+    home = tmp_path / "work" / "home"
+    monkeypatch.setattr(paths, "HOME", home)
+    cli.main(["data-import", "--from-telegram"])
+    assert sorted(p.name for p in home.iterdir()) == ["settings.json"] and not (tmp_path / "work" / "escaped.txt").exists()
+    assert "DITOLAK" in capsys.readouterr().out
+
+
+def test_data_import_needs_exactly_one_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "HOME", tmp_path)
+    for argv in (["data-import"], ["data-import", "x.zip", "--from-telegram"]):
+        with pytest.raises(SystemExit, match="SATU sahaja"):
+            cli.main(argv)

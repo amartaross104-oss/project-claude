@@ -323,17 +323,40 @@ def cmd_data_export(a):
 
 
 def cmd_data_import(a):
-    from . import paths
+    import os
+    import tempfile
+    import zipfile
+    from pathlib import Path
+
+    import requests
+
+    from . import notify, paths
     from .transfer import import_zip
 
-    import zipfile
-
+    if bool(a.file) == bool(a.from_telegram):
+        raise SystemExit("Beri SATU sahaja: fail zip, atau --from-telegram.")
     try:
-        rep = import_zip(a.file, paths.HOME, overwrite=a.overwrite)
+        if a.from_telegram:
+            chat = os.environ.get("TELEGRAM_CHAT_ID")
+            if not chat:
+                raise SystemExit("Set TELEGRAM_CHAT_ID dahulu (lihat docs/termux.md, langkah token).")
+            doc = notify.latest_document(chat)
+            if not doc:
+                raise SystemExit("Tiada fail signalbot-data-*.zip daripada chat anda dalam 24 jam lepas. Hantar zip itu ke chat BOT "
+                                 "(bukan Saved Messages), kemudian cuba lagi.")
+            print(f"Memuat turun {doc['name']} ({doc['size']} bait) dari Telegram ...")
+            with tempfile.TemporaryDirectory() as td:
+                src = Path(td) / "in.zip"
+                notify.download_file(doc["file_id"], src)
+                rep = import_zip(src, paths.HOME, overwrite=a.overwrite)
+        else:
+            rep = import_zip(a.file, paths.HOME, overwrite=a.overwrite)
+    except requests.RequestException as e:
+        raise SystemExit("Ralat Telegram: " + notify.redact(str(e)))
     except FileNotFoundError:
         raise SystemExit(f"Fail tidak dijumpai: {a.file}")
     except zipfile.BadZipFile:
-        raise SystemExit(f"Bukan fail zip yang sah: {a.file}")
+        raise SystemExit(f"Bukan fail zip yang sah: {a.file or 'dari Telegram'}")
     print(f"Diimport: {', '.join(rep['imported']) or '(tiada)'}")
     if rep["skipped"]:
         print(f"Dilangkau (sudah wujud, guna --overwrite untuk timpa): {', '.join(rep['skipped'])}")
@@ -482,7 +505,9 @@ def main(argv=None):
     sp.add_argument("file", nargs="?")
     sp.set_defaults(fn=cmd_data_export)
     sp = sub.add_parser("data-import", help="import a zip made by data-export")
-    sp.add_argument("file")
+    sp.add_argument("file", nargs="?")
+    sp.add_argument("--from-telegram", action="store_true",
+                    help="fetch the newest signalbot-data-*.zip that YOUR chat sent to the bot in the last 24 hours")
     sp.add_argument("--overwrite", action="store_true")
     sp.set_defaults(fn=cmd_data_import)
     sub.add_parser("telegram-test", help="send a test message").set_defaults(fn=cmd_telegram_test)

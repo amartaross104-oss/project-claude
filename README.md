@@ -176,8 +176,9 @@ sending and records nothing. A daily/weekly job missed while the server was off 
 a failed report is retried up to 3 times, 10 minutes apart; a missed autopilot check is skipped (a stale signal is worthless). A lock file
 (`server.lock`, refreshed by a heartbeat) stops a second server on the same data folder; `--force` overrides a lock you know is dead. Log: `server.log`.
 **Run ONE host at a time** (disable the Windows tasks first): two hosts with separate data folders would send duplicate messages and split the ledger.
-Moving host: `python -m signalbot data-export [file.zip]` then `data-import file.zip [--overwrite]` (only the small trade files travel, import accepts
-known file names only). Phone via Termux: see `docs/termux.md` (UNTESTED on Android); `scripts/termux/run_server.sh` is the Linux runner.
+Moving host: `python -m signalbot data-export [file.zip]` then `data-import file.zip [--overwrite]`, or `data-import --from-telegram` (fetches the newest
+`signalbot-data-*.zip` that YOUR chat sent to the bot in the last 24 h; other chats are ignored). Only the small trade files travel; import accepts
+known file names only. Phone via Termux: see `docs/termux.md` (UNTESTED on Android); `scripts/termux/run_server.sh` is the Linux runner.
 
 ## Speed
 Data refresh is incremental (only bars after the cached ones are downloaded; `fetch` does a full download).

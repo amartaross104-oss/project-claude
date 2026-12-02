@@ -414,3 +414,25 @@ def test_termux_runner_requires_credentials_but_never_prints_them(tmp_path):
     (home / ".signalbot.env").unlink()
     r = run("--dry-run", "--steps", "1")                                     # a dry run needs no credentials
     assert r.returncode == 0 and "ARGS: -m signalbot server --dry-run --steps 1" in r.stdout and "TOKEN: set" not in r.stdout
+
+
+@pytest.mark.skipif(not __import__("shutil").which("bash"), reason="needs bash")
+def test_termux_cli_runner_loads_credentials_and_passes_arguments(tmp_path):
+    import shutil
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parent.parent
+    (tmp_path / "scripts" / "termux").mkdir(parents=True)
+    script = tmp_path / "scripts" / "termux" / "run_cli.sh"
+    shutil.copy(repo / "scripts" / "termux" / "run_cli.sh", script)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "python").write_text('#!/bin/sh\necho "ARGS: $*"\necho "TOKEN: ${TELEGRAM_BOT_TOKEN:+set} CHAT: ${TELEGRAM_CHAT_ID:+set}"\n')
+    (fake / "python").chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".signalbot.env").write_text("export TELEGRAM_BOT_TOKEN=SECRET123\nexport TELEGRAM_CHAT_ID=42\n")
+    env = {"HOME": str(home), "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+    r = subprocess.run(["bash", str(script), "data-import", "--from-telegram"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "ARGS: -m signalbot data-import --from-telegram" in r.stdout
+    assert "TOKEN: set CHAT: set" in r.stdout and "SECRET123" not in r.stdout + r.stderr

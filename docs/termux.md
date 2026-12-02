@@ -64,16 +64,18 @@ Taip sendiri pada telefon; nilai tidak dipaparkan:
     bash scripts/termux/run_server.sh --dry-run --steps 1
 
 ## 5. Pindahkan data (hanya semasa beralih hos)
-Di laptop (selepas tugas dimatikan): `python -m signalbot data-export` (zip dalam folder data). Salin zip ke telefon (OneDrive/USB), simpan dalam
-`~/storage/downloads` (jalankan `termux-setup-storage` sekali), lalu dari Termux (bukan Ubuntu):
+Di laptop (selepas tugas dimatikan): `python -m signalbot data-export` (zip `signalbot-data-<tarikh>.zip` dalam folder data).
 
-    cp ~/storage/downloads/signalbot-data-*.zip $PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu/root/
+**Cara disyorkan: melalui bot Telegram** (tidak melibatkan storan Android). Hantar zip itu ke chat **bot** anda (bukan Saved Messages; dari
+Saved Messages gunakan Forward ke chat bot). Dalam 24 jam, dari Termux (bukan Ubuntu):
 
-Dalam Ubuntu, dalam folder `project-claude`:
+    proot-distro login ubuntu -- bash project-claude/scripts/termux/run_cli.sh data-import --from-telegram
 
-    python -m signalbot data-import ~/signalbot-data-*.zip
+Hanya fail daripada chat anda sendiri (TELEGRAM_CHAT_ID) diterima; orang lain yang menghantar fail ke bot diabaikan. Selepas berjaya, padam
+mesej zip itu daripada chat. Import tidak menimpa fail sedia ada kecuali `--overwrite`; data pasaran dimuat turun semula secara automatik.
 
-Import tidak menimpa fail sedia ada kecuali `--overwrite`. Data pasaran dimuat turun semula secara automatik.
+Cara lain (TIDAK berjaya pada telefon pertama yang dicuba): salin zip ke `~/storage/downloads` (`termux-setup-storage`) atau kongsi fail
+ke Termux. Android 11+ mungkin menyembunyikan fail bukan media daripada Termux; punca sebenar tidak disahkan.
 
 ## 6. Jalankan
 Dari Termux (bukan Ubuntu), sama seperti tugas scalping Windows:
