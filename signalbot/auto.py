@@ -18,16 +18,24 @@ def open_trade_targets(path) -> set[tuple[str, str]]:
     return set(zip(o["symbol"], o["interval"]))
 
 
-def run_auto(now, send, log=print, persist: bool = True, k: int = 2, interval: str = "1h", max_per_day: int = 6,
+def run_auto(now, send, log=print, persist: bool = True, k: int = 2, interval: str = "1h", max_per_day: int = 3,
              ledger_path=None, state_path=None, plan_fn=markets.plan, gold_interval: str | None = None,
-             stack: int = 1) -> dict:
+             stack: int = 1, use_sop: bool = True, cooldown_bars: int | None = None,
+             zone_atr: float | None = None) -> dict:
+    from .sop import SOP
+
     lp = ledger_path or ledger_mod.LEDGER_FILE
     p = plan_fn(now, k)
     log(f"[auto] {pd.Timestamp(now):%Y-%m-%d %H:%M} UTC -> {p['market']}: {', '.join(p['symbols'])}")
     itv = gold_interval if (p["market"] == "gold" and gold_interval) else interval
-    cfgs = [Config(symbol=s, interval=itv, horizon=16 if itv == "15m" else None) for s in p["symbols"]]   # scalping: 4 h horizon
+    is_scalp = itv == "15m"
+    cfgs = [Config(symbol=s, interval=itv, horizon=16 if is_scalp else None,
+                   thr=0.50 if is_scalp else 0.45, margin=0.15 if is_scalp else 0.10) for s in p["symbols"]]
+    cd = (4 if is_scalp else 0) if cooldown_bars is None else cooldown_bars
+    za = (0.40 if is_scalp else None) if zone_atr is None else zone_atr
     kw = dict(persist=persist, max_per_day=max_per_day, label=AUTO_LABEL, style="simple", track=True, mode="auto",
-              ledger_path=lp, log=log, max_stack=stack)
+              ledger_path=lp, log=log, max_stack=stack, sop=SOP() if use_sop else None,
+              cooldown_bars=cd, zone_atr=za)
     if state_path is not None:
         kw["state_path"] = state_path
     for cfg in cfgs:                                # one instrument at a time; its fee shown in the close message

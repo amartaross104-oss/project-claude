@@ -197,8 +197,9 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def should_send(sig: Signal, state: dict, open_same_side: int = 0, max_stack: int = 1) -> bool:
-    """Send only real signals, once per bar, and not while a same-side trade is still 'open'."""
+def should_send(sig: Signal, state: dict, open_same_side: int = 0, max_stack: int = 1,
+                cooldown_bars: int = 0) -> bool:
+    """Send only real signals, once per bar, respecting cooldown and not while a same-side trade is still 'open'."""
     if sig.side == 0:
         return False
     last = state.get(f"{sig.symbol}_{sig.interval}")
@@ -206,10 +207,12 @@ def should_send(sig: Signal, state: dict, open_same_side: int = 0, max_stack: in
         return True
     if last["bar"] == sig.bar_time.isoformat():
         return False
-    if max_stack > 1 and last["side"] == sig.side and open_same_side < max_stack:
-        return True                                   # stacking: another entry in the same direction is allowed
     bar_ms = INTERVAL_MS[sig.interval]
     bars_since = (sig.bar_time.value // 1_000_000 - last["bar_ms"]) // bar_ms
+    if cooldown_bars > 0 and bars_since < cooldown_bars:
+        return False                                  # cooldown: avoid rapid flipping / chasing signals
+    if max_stack > 1 and last["side"] == sig.side and open_same_side < max_stack:
+        return True                                   # stacking: another entry in the same direction is allowed
     return not (last["side"] == sig.side and bars_since < sig.horizon)
 
 
@@ -252,7 +255,8 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
                persist: bool = True, sop=None, health_gate: bool = False,
                max_per_day: int | None = None, label: str = "", style: str = "full",
                track: bool = False, mode: str = "ml", ledger_path=None, fee_bps: float = 8.0,
-               playbook_path=None, max_stack: int = 1) -> None:
+               playbook_path=None, max_stack: int = 1, cooldown_bars: int = 0,
+               zone_atr: float | None = None) -> None:
     lp = ledger_path or ledger_mod.LEDGER_FILE
     for cfg in cfgs:
         try:
@@ -268,11 +272,13 @@ def check_once(cfgs: list[Config], send, state_path: Path = STATE_FILE, log=prin
             if ex:
                 sig.exit_note = f"Profil TP/SL dipelajari: {ex['profile']}"
             sig.label, sig.style = label, style
+            if zone_atr is not None:
+                sig.zone_atr = zone_atr
             if track and persist:
                 _ledger_update(cfg, send, lp, fee_bps, log)
             state = _load_state(state_path)
             open_same = ledger_mod.count_open(lp, sig.symbol, sig.interval, sig.side) if (track and max_stack > 1) else 0
-            ok = should_send(sig, state, open_same, max_stack)
+            ok = should_send(sig, state, open_same, max_stack, cooldown_bars=cooldown_bars)
             preview_dup = (not persist) and (not ok) and sig.side != 0
             if preview_dup:  # dry-run is a preview: show the message even if this bar was already sent
                 log("[preview] this bar was already sent earlier; showing the message anyway")

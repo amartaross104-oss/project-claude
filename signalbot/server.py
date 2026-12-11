@@ -247,9 +247,19 @@ def build_jobs(args, send, send_photo, home: Path, log=print) -> dict:
 
     dry = args.dry_run
 
+    DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    wday = DAYS.index(getattr(args, "weekly_day", "sunday"))
+    wh, wm = _hm(getattr(args, "weekly_time", "21:00"))
+
     def auto():
+        now_myt = datetime.now(MYT)
+        if now_myt.weekday() == wday and (now_myt.hour, now_myt.minute) >= (wh, wm):
+            log("[auto] laporan mingguan sudah dihantar hari ini; tangguh signal baru sehingga esok 00:00 MYT")
+            return
         run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not dry, k=args.pairs, max_per_day=args.max_per_day,
-                 gold_interval=args.gold_interval, stack=args.stack, log=log)      # log -> server.log (stdout is lost in the background)
+                 gold_interval=args.gold_interval, stack=args.stack, log=log,
+                 use_sop=not getattr(args, "no_sop", False),
+                 cooldown_bars=getattr(args, "cooldown", None))                    # log -> server.log (stdout is lost in the background)
 
     def daily():
         ns = SimpleNamespace(symbols=["BTCUSDT", "ETHUSDT"], system="2", paper=True, notify=not dry, dry_run=dry, loop=False)

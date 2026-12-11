@@ -227,3 +227,25 @@ def test_gold_scalping_trains_on_the_paxg_proxy_and_other_markets_train_on_thems
     signals.compute_signal(Config(symbol="XAUUSD", interval="1h"), refresh=False)
     signals.compute_signal(Config(symbol="DOGEUSDT", interval="1h"), refresh=False)
     assert fitted == ["XAUUSD", "DOGEUSDT"]                    # 1h gold and crypto train on their own history
+
+
+def test_cooldown_blocks_rapid_flips_and_auto_scalp_quality_defaults(tmp_path, monkeypatch):
+    from signalbot import auto
+
+    first = sig(1, "2026-01-01 00:00", "15m")
+    state = {f"{first.symbol}_{first.interval}": {
+        "bar": first.bar_time.isoformat(), "bar_ms": first.bar_time.value // 1_000_000, "side": 1}}
+    # Opposite side 1 bar later is blocked when cooldown_bars=4, allowed after 4 bars
+    assert not should_send(sig(-1, "2026-01-01 00:15", "15m"), state, cooldown_bars=4)
+    assert not should_send(sig(-1, "2026-01-01 00:45", "15m"), state, cooldown_bars=4)
+    assert should_send(sig(-1, "2026-01-01 01:00", "15m"), state, cooldown_bars=4)
+
+    seen = []
+    monkeypatch.setattr(signals, "compute_signal", lambda cfg, **kw: (seen.append((cfg, kw)), sig(0))[1])
+    monkeypatch.setattr(signals.data_mod, "load", lambda *a, **k: pd.DataFrame(columns=["open", "high", "low", "close", "volume"]))
+    auto.run_auto(pd.Timestamp("2026-01-05 10:00", tz="UTC"), lambda m: None, lambda *_: None,
+                  persist=False, ledger_path=tmp_path / "p.csv", state_path=tmp_path / "s.json",
+                  plan_fn=lambda now, k: {"market": "gold", "symbols": ["XAUUSD"]}, gold_interval="15m")
+    cfg, kw = seen[0]
+    assert cfg.thr == 0.50 and cfg.margin == 0.15
+    assert kw["sop"] is not None

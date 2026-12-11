@@ -73,22 +73,32 @@ def stats(tr: pd.DataFrame, acct: Account, now: pd.Timestamp) -> dict:
 
 def by_symbol(tr: pd.DataFrame) -> pd.DataFrame:
     if tr.empty:
-        return pd.DataFrame(columns=["instrumen", "trade", "menang", "untung_rugi", "r_bersih"])
+        return pd.DataFrame(columns=["instrumen", "trade", "menang", "kalah", "kadar_menang", "untung_rugi", "r_bersih"])
     g = tr.groupby("symbol")
-    return pd.DataFrame({"instrumen": g.size().index, "trade": g.size().to_numpy(),
-                         "menang": g["pnl"].apply(lambda s: int((s > 0).sum())).to_numpy(),
-                         "untung_rugi": g["pnl"].sum().to_numpy(),
-                         "r_bersih": g["r_bersih"].mean().to_numpy()}).sort_values("untung_rugi").reset_index(drop=True)
+    n = g.size().to_numpy()
+    w = g["pnl"].apply(lambda s: int((s > 0).sum())).to_numpy()
+    return pd.DataFrame({"instrumen": g.size().index, "trade": n, "menang": w, "kalah": n - w,
+                         "kadar_menang": w / np.maximum(n, 1), "untung_rugi": g["pnl"].sum().to_numpy(),
+                         "r_bersih": g["r_bersih"].mean().to_numpy()}).sort_values("untung_rugi", ascending=False).reset_index(drop=True)
 
 
-def summary_text(s: dict, title: str = "LAPORAN MINGGUAN (paper)") -> str:
+def summary_text(s: dict, title: str = "LAPORAN MINGGUAN (paper)", sym: pd.DataFrame | None = None) -> str:
     """Short ASCII caption for Telegram."""
     if s["n"] == 0:
         return f"{title}\nBelum ada trade yang tamat."
-    return (f"{title}\nAkaun ${s['start']:.0f} -> ${s['balance']:.2f} ({s['ret']:+.1%}) | drawdown {s['drawdown']:.0%}\n"
-            f"7 hari lepas: {s['week_n']} trade ({s['week_wins']} menang) -> {s['week_pnl']:+.2f} USD\n"
-            f"Jumlah: {s['n']} trade, menang {s['win_rate']:.0%} | purata menang {s['avg_win']:+.2f} / kalah {s['avg_loss']:+.2f} USD"
-            f" | PF {s['pf']:.2f}\nTerbaik {s['best']:+.2f}, terburuk {s['worst']:+.2f} USD")
+    lines = [
+        title,
+        f"Akaun ${s['start']:.0f} -> ${s['balance']:.2f} ({s['ret']:+.1%}) | drawdown {s['drawdown']:.0%}",
+        f"7 hari lepas: {s['week_n']} trade ({s['week_wins']} menang) -> {s['week_pnl']:+.2f} USD",
+        f"Jumlah: {s['n']} trade, menang {s['win_rate']:.0%} | purata menang {s['avg_win']:+.2f} / kalah {s['avg_loss']:+.2f} USD | PF {s['pf']:.2f}",
+        f"Terbaik {s['best']:+.2f}, terburuk {s['worst']:+.2f} USD",
+    ]
+    if sym is not None and not sym.empty:
+        lines.append("Mengikut pair:")
+        for r in sym.itertuples(index=False):
+            tag = "+" if r.untung_rugi >= 0 else "-"
+            lines.append(f"  {tag} {r.instrumen}: {r.untung_rugi:+.2f} USD ({int(r.menang)}/{int(r.trade)} menang, {r.r_bersih:+.2f} R)")
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------------------------------- PNG
@@ -157,17 +167,19 @@ def make_png(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pat
     ax.set_xlabel("trade ke-")
     ax.grid(alpha=0.25, axis="y")
 
-    # 5. by instrument
+    # 5. by instrument (best at top, worst at bottom)
     ax = fig.add_subplot(gs[2, 1])
-    ax.barh(range(len(sym)), sym["untung_rugi"], height=0.5, color=np.where(sym["untung_rugi"] >= 0, GREEN, RED))
-    ax.set_yticks(range(len(sym)))
-    ax.set_yticklabels(sym["instrumen"])
-    ax.set_ylim(-0.6, len(sym) - 0.1)
-    for i, (v, n, rr) in enumerate(zip(sym["untung_rugi"], sym["trade"], sym["r_bersih"])):   # the stats sit above each bar
-        ax.annotate(f"{v:+.2f} USD  |  {n} trade  |  purata {rr:+.2f} R", (0.01, i + 0.3), xycoords=("axes fraction", "data"),
-                    va="bottom", ha="left", fontsize=8.5)
+    sym_p = sym.iloc[::-1].reset_index(drop=True)
+    ax.barh(range(len(sym_p)), sym_p["untung_rugi"], height=0.5, color=np.where(sym_p["untung_rugi"] >= 0, GREEN, RED))
+    ax.set_yticks(range(len(sym_p)))
+    ax.set_yticklabels(sym_p["instrumen"], fontweight="bold")
+    ax.set_ylim(-0.6, len(sym_p) - 0.1)
+    for i, (v, n, w, rr) in enumerate(zip(sym_p["untung_rugi"], sym_p["trade"], sym_p["menang"], sym_p["r_bersih"])):
+        ax.annotate(f"{v:+.2f} USD  |  {int(w)}/{int(n)} menang  |  purata {rr:+.2f} R", (0.01, i + 0.3),
+                    xycoords=("axes fraction", "data"), va="bottom", ha="left", fontsize=8.5,
+                    color=GREEN if v >= 0 else RED)
     ax.axvline(0, color="black", lw=0.8)
-    ax.set_title("Mengikut instrumen (USD; R = unit risiko, tak bergantung saiz)", loc="left", fontweight="bold", fontsize=9)
+    ax.set_title("Mengikut pair (hijau = untung, merah = rugi)", loc="left", fontweight="bold", fontsize=9.5)
     ax.grid(alpha=0.25, axis="x")
     for a in fig.axes[:3]:
         if a.get_xlim()[1] > 1e4:
@@ -214,20 +226,22 @@ def make_xlsx(tr: pd.DataFrame, wk: pd.DataFrame, sym: pd.DataFrame, s: dict, pa
         if label.startswith("Untung/rugi") or label.startswith("7 hari lepas: untung"):
             c.fill = green_fill if (value or 0) >= 0 else red_fill
     r0 = len(rows) + 5
-    ws.cell(r0, 1, "Mengikut instrumen").font = Font(bold=True, size=12)
-    for j, h in enumerate(["Instrumen", "Trade", "Menang", "Untung/rugi (USD)", "Purata R bersih"], 1):
+    ws.cell(r0, 1, "Mengikut pair (susunan paling untung ke rugi)").font = Font(bold=True, size=12)
+    for j, h in enumerate(["Pair", "Trade", "Menang", "Kalah", "Kadar menang", "Untung/rugi (USD)", "Purata R bersih"], 1):
         ws.cell(r0 + 1, j, h)
     style_header(ws, r0 + 1)
     for i, r in enumerate(sym.itertuples(index=False), start=r0 + 2):
         ws.cell(i, 1, r.instrumen)
         ws.cell(i, 2, int(r.trade))
         ws.cell(i, 3, int(r.menang))
-        c = ws.cell(i, 4, float(r.untung_rugi))
+        ws.cell(i, 4, int(r.kalah))
+        ws.cell(i, 5, float(r.kadar_menang)).number_format = "0%"
+        c = ws.cell(i, 6, float(r.untung_rugi))
         c.number_format, c.fill = "+0.00;-0.00", green_fill if r.untung_rugi >= 0 else red_fill
-        ws.cell(i, 5, float(r.r_bersih)).number_format = "+0.00;-0.00"
+        ws.cell(i, 7, float(r.r_bersih)).number_format = "+0.00;-0.00"
     ws.cell(r0 + len(sym) + 3, 1, "R = keputusan dalam unit risiko (jarak ke SL), selepas yuran. Tak bergantung pada saiz posisi, "
-                                  "jadi sesuai untuk membandingkan instrumen.")
-    widths(ws, [34, 16, 12, 20, 18])
+                                  "jadi sesuai untuk membandingkan pair.")
+    widths(ws, [34, 16, 12, 12, 14, 20, 18])
     if png_path:
         img = XlImage(str(png_path))
         img.width, img.height = 780, 570
@@ -332,4 +346,4 @@ def generate(out_dir, led: pd.DataFrame | None = None, acct: Account | None = No
     png, xlsx = out_dir / f"{stem}.png", out_dir / f"{stem}.xlsx"
     make_png(tr, wk, sym, s, png, title)
     make_xlsx(tr, wk, sym, s, xlsx, title, png)
-    return dict(png=png, xlsx=xlsx, summary=s, text=summary_text(s, "CONTOH (data rekaan)" if demo else "LAPORAN MINGGUAN (paper)"))
+    return dict(png=png, xlsx=xlsx, summary=s, text=summary_text(s, "CONTOH (data rekaan)" if demo else "LAPORAN MINGGUAN (paper)", sym=sym))

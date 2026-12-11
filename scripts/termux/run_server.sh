@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the signalbot server on Linux / Termux (proot Ubuntu) / a VPS.  Usage: bash scripts/termux/run_server.sh [server options]
-# Example (same as the Windows scalp task):  bash scripts/termux/run_server.sh --gold-interval 15m --max-per-day 10 --stack 3
+# Example (same as the Windows scalp task):  bash scripts/termux/run_server.sh --gold-interval 15m --max-per-day 3 --stack 1
 # The Telegram token and chat id are read from ~/.signalbot.env (chmod 600), never from this repo.  See docs/termux.md.
 set -eu
 cd "$(dirname "$0")/../.."

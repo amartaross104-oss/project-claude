@@ -157,10 +157,12 @@ SCALP_LABEL = "UNVALIDATED: backtest negatif selepas yuran. Paper / saiz kecil s
 
 def cmd_scalp(a):
     cfgs = [_cfg(a, sym) for sym in a.symbols]
-    sop = sop_document_preset() if a.sop_doc else (SOP() if a.sop else None)
+    sop = sop_document_preset() if a.sop_doc else (None if a.no_sop else SOP())
     send = (lambda m: print("[dry-run]\n" + m)) if a.dry_run else send_telegram
+    cd = 4 if a.cooldown is None else a.cooldown
     kw = dict(sop=sop, health_gate=False, max_per_day=a.max_per_day, label=SCALP_LABEL,
-              style="full" if a.full_message else "simple", track=True, mode="scalp", fee_bps=a.fee_bps)
+              style="full" if a.full_message else "simple", track=True, mode="scalp", fee_bps=a.fee_bps,
+              cooldown_bars=cd, zone_atr=0.40)
     if a.once:
         check_once(cfgs, send, persist=not a.dry_run, **kw)
     else:
@@ -200,7 +202,7 @@ def cmd_auto(a):
     send = (lambda m: print("[dry-run]\n" + m)) if a.dry_run else send_telegram
     while True:
         run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not a.dry_run, k=a.pairs, max_per_day=a.max_per_day,
-                 gold_interval=a.gold_interval, stack=a.stack)
+                 gold_interval=a.gold_interval, stack=a.stack, use_sop=not a.no_sop, cooldown_bars=a.cooldown)
         if a.once or a.dry_run:
             return
         step = 900 if a.gold_interval == "15m" else 3600
@@ -437,10 +439,12 @@ def main(argv=None):
     sp.set_defaults(interval="15m", horizon=16, fn=cmd_scalp)   # settings used in the backtest
     sp.add_argument("--once", action="store_true", help="check once and exit (for Task Scheduler)")
     sp.add_argument("--dry-run", action="store_true", help="print instead of sending")
-    sp.add_argument("--sop", action="store_true", help="also require the SOP checklist (far fewer signals)")
+    sp.add_argument("--sop", action="store_true", help="require the SOP checklist (now ON by default)")
+    sp.add_argument("--no-sop", action="store_true", help="disable the default SOP filter")
     sp.add_argument("--sop-doc", action="store_true",
                     help="require the SOP-document rules instead (higher-TF direction, no squeeze, trade hours)")
-    sp.add_argument("--max-per-day", type=int, default=6, help="max messages per UTC day (default 6)")
+    sp.add_argument("--max-per-day", type=int, default=3, help="max messages per UTC day (default 3)")
+    sp.add_argument("--cooldown", type=int, default=None, help="min bars between any two signals (default 4 on 15m)")
     sp.add_argument("--full-message", action="store_true", help="old detailed message instead of the short one")
     sp.add_argument("--fee-bps", type=float, default=8.0, help="round-trip fee used in the 'trade finished' message")
     sp = sub.add_parser("report", help="summary of the automatic paper-trade ledger")
@@ -460,9 +464,11 @@ def main(argv=None):
     sp.add_argument("--once", action="store_true", help="check once and exit (for Task Scheduler)")
     sp.add_argument("--dry-run", action="store_true", help="print instead of sending; nothing is recorded")
     sp.add_argument("--pairs", type=int, default=2, help="how many weekend crypto pairs")
-    sp.add_argument("--max-per-day", type=int, default=6)
+    sp.add_argument("--max-per-day", type=int, default=3)
     sp.add_argument("--gold-interval", choices=["1h", "15m"], default="1h", help="15m = gold scalping (needs a 15-minute task)")
     sp.add_argument("--stack", type=int, default=1, help="max same-direction entries open at once per instrument")
+    sp.add_argument("--no-sop", action="store_true", help="disable the default SOP quality filter")
+    sp.add_argument("--cooldown", type=int, default=None, help="min bars between signals on the same pair (default 4 on 15m)")
     sp.set_defaults(fn=cmd_auto)
     from .learn_cli import add_parser as _add_learn
     _add_learn(sub)
@@ -491,7 +497,9 @@ def main(argv=None):
     sp = sub.add_parser("server", help="run ALL jobs in one process (phone / VPS / laptop): autopilot, daily summary, weekly report")
     sp.add_argument("--gold-interval", choices=["1h", "15m"], default="1h", help="15m = gold scalping, checked every 15 minutes")
     sp.add_argument("--stack", type=int, default=1)
-    sp.add_argument("--max-per-day", type=int, default=6)
+    sp.add_argument("--max-per-day", type=int, default=3)
+    sp.add_argument("--no-sop", action="store_true", help="disable the default SOP quality filter")
+    sp.add_argument("--cooldown", type=int, default=None, help="min bars between signals on the same pair (default 4 on 15m)")
     sp.add_argument("--pairs", type=int, default=2, help="weekend crypto pairs")
     sp.add_argument("--daily-time", default="08:20", help="Malaysia time HH:MM")
     sp.add_argument("--weekly-day", default="sunday", choices=["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"])
