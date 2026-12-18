@@ -25,6 +25,15 @@ def D(y, m, d, h=0, mi=0):
     return datetime(y, m, d, h, mi, tzinfo=MYT)
 
 
+def pin_time(monkeypatch, y, m, d, h=10, mi=0):
+    """Fix 'now' inside signalbot.server (Malaysia time) so a test never depends on the day it is run."""
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(y, m, d, h, mi, tzinfo=tz or MYT)
+    monkeypatch.setattr(S, "datetime", Fixed)
+
+
 SCHED = Schedule()                                   # hourly auto, daily 08:20, Sunday 21:00 (Malaysia time)
 # 2026-12-01 is a Tuesday; 2026-11-29 the Sunday before it
 TUE = T(2026, 12, 1, 10, 0)
@@ -293,6 +302,7 @@ def test_build_jobs_calls_the_real_functions_correctly(tmp_path, monkeypatch, dr
     from signalbot import auto, report, settings, trend_cli
     from signalbot.account import Account
 
+    pin_time(monkeypatch, 2026, 12, 15)                                    # a Tuesday: not the weekly-report evening
     rec = {"auto": [], "trend": [], "gen": []}
     monkeypatch.setattr(auto, "run_auto", strict(auto.run_auto, rec["auto"]))
     monkeypatch.setattr(trend_cli, "check_trend", strict(trend_cli.check_trend, rec["trend"]))
@@ -436,3 +446,55 @@ def test_termux_cli_runner_loads_credentials_and_passes_arguments(tmp_path):
     r = subprocess.run(["bash", str(script), "data-import", "--from-telegram"], env=env, capture_output=True, text=True)
     assert r.returncode == 0 and "ARGS: -m signalbot data-import --from-telegram" in r.stdout
     assert "TOKEN: set CHAT: set" in r.stdout and "SECRET123" not in r.stdout + r.stderr
+
+
+def test_lock_file_is_never_seen_half_written(tmp_path):
+    """The heartbeat thread rewrites the lock every 30 s while another process may read it (acquire_lock): a plain truncate-then-write
+    lets the reader see an empty file and conclude that nobody holds the lock. The rewrite must be atomic."""
+    import threading
+    lock = tmp_path / "server.lock"
+    S.write_lock(lock, 1.0)
+    stop = threading.Event()
+
+    def hammer():
+        i = 0
+        while not stop.is_set():
+            i += 1
+            S.write_lock(lock, float(i))
+    t = threading.Thread(target=hammer)
+    t.start()
+    try:
+        for _ in range(4000):
+            assert "beat" in json.loads(lock.read_text())              # raises if it ever sees an empty or partial file
+    finally:
+        stop.set()
+        t.join()
+
+
+def test_autopilot_is_deferred_only_after_the_weekly_report_time_on_report_day(tmp_path, monkeypatch):
+    """After the weekly report has been sent (Sunday 21:00 MYT by default) no new autopilot run happens until 00:00 the next day."""
+    from signalbot import auto
+
+    calls, logged = [], []
+    monkeypatch.setattr(auto, "run_auto", lambda *a, **k: calls.append(k))
+
+    def jobs_for(day, at):
+        args = SimpleNamespace(dry_run=True, pairs=2, max_per_day=3, gold_interval="15m", stack=1, weekly_day=day, weekly_time=at)
+        return S.build_jobs(args, lambda m: None, lambda p, c: None, tmp_path, log=logged.append)
+
+    def runs(jobs, y, m, d, h, mi):
+        pin_time(monkeypatch, y, m, d, h, mi)
+        calls.clear()
+        jobs["auto"]()
+        return bool(calls)
+
+    sunday = jobs_for("sunday", "21:00")
+    assert runs(sunday, 2026, 12, 20, 20, 59) is True                      # Sunday, before the report
+    assert runs(sunday, 2026, 12, 20, 21, 0) is False                      # report time reached
+    assert any("tangguh" in m for m in logged)                             # and it says why in server.log
+    assert runs(sunday, 2026, 12, 20, 23, 59) is False
+    assert runs(sunday, 2026, 12, 21, 0, 0) is True                        # Monday 00:00: back to normal
+    assert runs(sunday, 2026, 12, 18, 22, 0) is True                       # Friday evening is never deferred
+    saturday = jobs_for("saturday", "20:30")                                # follows --weekly-day / --weekly-time
+    assert runs(saturday, 2026, 12, 19, 20, 29) is True and runs(saturday, 2026, 12, 19, 20, 30) is False
+    assert runs(saturday, 2026, 12, 20, 22, 0) is True                     # Sunday is a normal day for this schedule

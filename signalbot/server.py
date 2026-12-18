@@ -116,9 +116,17 @@ def acquire_lock(path: Path, ts: float, force: bool = False) -> None:
 
 
 def write_lock(path: Path, ts: float, started: float | None = None) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "beat": ts,
-                                      "started": started or ts}))
+    """Atomic rewrite (temp file + replace): a reader must never see an empty or half-written lock, or it would think nobody holds it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "beat": ts, "started": started or ts})
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(payload)
+    try:
+        os.replace(tmp, path)
+    except OSError:                                      # e.g. Windows refuses to replace a file that is open right now
+        tmp.unlink(missing_ok=True)
+        path.write_text(payload)
 
 
 class Logger:
