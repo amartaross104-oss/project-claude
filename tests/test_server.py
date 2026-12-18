@@ -498,3 +498,35 @@ def test_autopilot_is_deferred_only_after_the_weekly_report_time_on_report_day(t
     saturday = jobs_for("saturday", "20:30")                                # follows --weekly-day / --weekly-time
     assert runs(saturday, 2026, 12, 19, 20, 29) is True and runs(saturday, 2026, 12, 19, 20, 30) is False
     assert runs(saturday, 2026, 12, 20, 22, 0) is True                     # Sunday is a normal day for this schedule
+
+
+def test_a_job_is_never_repeated_even_if_the_state_file_does_not_remember_it(tmp_path):
+    """Phone incident 13 Dec: the weekly report ran on every 30 s step for 2 h (276 times). Whatever stops the state file from
+    remembering, this process must not send the same report twice."""
+    from datetime import datetime
+    from signalbot import server as S
+
+    calls, logs = [], []
+    jobs = {n: (lambda n=n: calls.append(n)) for n in ("auto", "daily", "weekly")}
+    t = [datetime(2026, 12, 13, 21, 0, 5, tzinfo=S.MYT).timestamp()]
+    srv = S.Server(S.Schedule(), jobs, tmp_path, log=logs.append, clock=lambda: t[0])
+    srv.save_state = lambda state: None                  # the state is never persisted
+    srv.load_state = lambda: {"daily": "2026-12-13", "weekly": "2026-12-06", "auto_slot": 0}
+    for _ in range(20):
+        srv.step()
+        t[0] += 32
+    assert calls.count("weekly") == 1
+    assert sum("tidak diulang" in m and "weekly" in m for m in logs) == 1   # warned once, not on every step
+
+
+def test_unreadable_state_after_saving_is_reported(tmp_path):
+    from datetime import datetime
+    from signalbot import server as S
+
+    logs = []
+    t = datetime(2026, 12, 15, 10, 0, tzinfo=S.MYT).timestamp()
+    srv = S.Server(S.Schedule(), {"auto": lambda: None, "daily": lambda: None, "weekly": lambda: None}, tmp_path,
+                   log=logs.append, clock=lambda: t)
+    srv.save_state = lambda state: None
+    srv.step()
+    assert any("tidak boleh dibaca semula" in m for m in logs)

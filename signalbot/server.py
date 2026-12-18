@@ -152,6 +152,7 @@ class Server:
     def __init__(self, sched: Schedule, jobs: dict, home: Path, log=print, clock=_time.time, dry: bool = False):
         self.sched, self.jobs, self.home, self.log, self.clock = sched, jobs, Path(home), log, clock
         self.dry, self._mem = dry, {}                    # a dry run keeps its state in memory only: it must record nothing on disk
+        self._done: dict[str, object] = {}               # job -> slot/day/week already handled by THIS process (independent of the state file)
         self.state_file = self.home / "server_state.json"
         self.lock_file = self.home / "server.lock"
 
@@ -178,6 +179,11 @@ class Server:
         ran = []
         keys = {"auto": auto_slot(ts, self.sched), "daily": daily_key(now, self.sched), "weekly": weekly_key(now, self.sched)}
         for name in due_jobs(ts, state, self.sched):
+            if self._done.get(name) == keys[name]:       # the state file says "due" but this process already did it: never repeat
+                if self._done.get("_warned_" + name) != keys[name]:
+                    self._done["_warned_" + name] = keys[name]
+                    self.log(f"[amaran] {name} sudah dijalankan untuk {keys[name]} tetapi fail state tidak mencatatnya; tidak diulang")
+                continue
             slot = {"auto": "auto_slot"}.get(name, name)
             fail = state.setdefault("fail", {})
             try:
@@ -192,13 +198,17 @@ class Server:
                     continue
                 fail.pop(name, None)
                 state[slot] = keys[name]                 # give up for this slot / day / week
+                self._done[name] = keys[name]
             else:
                 ran.append(name)
                 fail.pop(name, None)
                 state[slot] = keys[name]
+                self._done[name] = keys[name]
         if not state.get("fail"):
             state.pop("fail", None)
         self.save_state(state)
+        if not self.dry and self.load_state().get("weekly") != state.get("weekly"):
+            self.log("[error] server_state.json tidak boleh dibaca semula dengan nilai yang baru ditulis (cakera penuh / folder dikongsi?)")
         write_lock(self.lock_file, ts)
         return ran
 
