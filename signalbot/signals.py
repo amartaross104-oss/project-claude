@@ -228,10 +228,10 @@ def daily_count(state: dict, day: str) -> int:
     return int(c.get("n", 0)) if c.get("date") == day else 0
 
 
-def _ledger_update(cfg: Config, send, path, fee_bps: float, log) -> None:
+def _ledger_update(cfg: Config, send, path, fee_bps: float, log, modes=("scalp", "ml", "auto")) -> None:
     """Resolve open paper trades with fresh data and tell the user about any that just finished."""
     df = data_mod.load(cfg.symbol, cfg.interval)
-    newly = ledger_mod.update(path, cfg.symbol, cfg.interval, df, modes=["scalp", "ml", "auto"])
+    newly = ledger_mod.update(path, cfg.symbol, cfg.interval, df, modes=list(modes))
     done = []
     by_id = {}
     if newly:

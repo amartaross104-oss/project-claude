@@ -15,9 +15,16 @@ from .why import TAG_ORDER, label, tags_from
 MIN_TRADES_TO_LEARN = 4 * MIN_N
 
 
+def _is_style(led: pd.DataFrame) -> pd.Series:
+    from .auto import LIVE_STYLES
+
+    return led["mode"].isin([m for m, *_ in LIVE_STYLES])
+
+
 def ledger_dataset(led: pd.DataFrame, symbol: str) -> pd.DataFrame:
-    """Closed paper trades of one instrument as rows: time, net R, one boolean column per tag."""
-    c = led[(led["symbol"] == symbol) & led["status"].isin(ledger_mod.CLOSED) & led["context"].notna()]
+    """Closed paper trades of one instrument as rows: time, net R, one boolean column per tag.
+    Rule-based styles are left out: rules learned here are applied to the ML signals only."""
+    c = led[(led["symbol"] == symbol) & ~_is_style(led) & led["status"].isin(ledger_mod.CLOSED) & led["context"].notna()]
     cost = default_cost_bps(symbol)
     rows = []
     for _, r in c.iterrows():
@@ -47,7 +54,7 @@ def history_dataset(symbol: str, interval: str = "1h") -> pd.DataFrame:
 
 def shadow_dataset(led: pd.DataFrame, symbol: str) -> pd.DataFrame:
     """Per trade: time + P&L (ATR units) of every exit profile, for trades whose shadow simulation is complete."""
-    c = led[(led["symbol"] == symbol) & led["shadow"].notna()]
+    c = led[(led["symbol"] == symbol) & ~_is_style(led) & led["shadow"].notna()]
     rows = [{"time": pd.Timestamp(r["signal_time"]), **json.loads(r["shadow"])} for _, r in c.iterrows()]
     return pd.DataFrame(rows)
 

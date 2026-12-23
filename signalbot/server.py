@@ -277,7 +277,7 @@ def build_jobs(args, send, send_photo, home: Path, log=print) -> dict:
         run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not dry, k=args.pairs, max_per_day=args.max_per_day,
                  gold_interval=args.gold_interval, stack=args.stack, log=log,
                  use_sop=not getattr(args, "no_sop", False),
-                 cooldown_bars=getattr(args, "cooldown", None))                    # log -> server.log (stdout is lost in the background)
+                 cooldown_bars=getattr(args, "cooldown", None), styles=not getattr(args, "no_styles", False))                    # log -> server.log (stdout is lost in the background)
 
     def daily():
         ns = SimpleNamespace(symbols=["BTCUSDT", "ETHUSDT"], system="2", paper=True, notify=not dry, dry_run=dry, loop=False)

@@ -56,7 +56,7 @@ def test_run_auto_routes_by_plan_and_closes_trades_on_other_instruments(tmp_path
     # an open weekend crypto trade that the gold plan does not cover; it must still be resolved
     ledger.add_signal(lp, "auto", "BTCUSDT", "1h", H[0], 1, 100.0, 101.5, 98.5, 24, 99.75, 100.25, context=CTX)
     sent = []
-    plan = auto.run_auto(H[11], sent.append, lambda *_: None, ledger_path=lp, state_path=sp,
+    plan = auto.run_auto(H[11], sent.append, lambda *_: None, ledger_path=lp, state_path=sp, styles=False,
                          plan_fn=lambda now, k: {"market": "gold", "symbols": ["XAUUSD"]})
     assert plan["market"] == "gold" and called == ["XAUUSD"]
     led = ledger.load(lp)
@@ -73,7 +73,7 @@ def test_run_auto_routes_by_plan_and_closes_trades_on_other_instruments(tmp_path
 def test_dry_run_auto_writes_nothing(tmp_path, monkeypatch):
     lp = tmp_path / "paper.csv"
     monkeypatch.setattr(signals, "compute_signal", lambda cfg, **kw: gold_signal())
-    auto.run_auto(H[11], lambda m: None, lambda *_: None, persist=False, ledger_path=lp, state_path=tmp_path / "s.json",
+    auto.run_auto(H[11], lambda m: None, lambda *_: None, persist=False, ledger_path=lp, state_path=tmp_path / "s.json", styles=False,
                   plan_fn=lambda now, k: {"market": "gold", "symbols": ["XAUUSD"]})
     assert not lp.exists()
 

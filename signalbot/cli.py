@@ -202,7 +202,7 @@ def cmd_auto(a):
     send = (lambda m: print("[dry-run]\n" + m)) if a.dry_run else send_telegram
     while True:
         run_auto(pd.Timestamp.now(tz="UTC"), send, persist=not a.dry_run, k=a.pairs, max_per_day=a.max_per_day,
-                 gold_interval=a.gold_interval, stack=a.stack, use_sop=not a.no_sop, cooldown_bars=a.cooldown)
+                 gold_interval=a.gold_interval, stack=a.stack, use_sop=not a.no_sop, cooldown_bars=a.cooldown, styles=not a.no_styles)
         if a.once or a.dry_run:
             return
         step = 900 if a.gold_interval == "15m" else 3600
@@ -448,7 +448,7 @@ def main(argv=None):
     sp.add_argument("--full-message", action="store_true", help="old detailed message instead of the short one")
     sp.add_argument("--fee-bps", type=float, default=8.0, help="round-trip fee used in the 'trade finished' message")
     sp = sub.add_parser("report", help="summary of the automatic paper-trade ledger")
-    sp.add_argument("--mode", choices=["all", "scalp", "trend", "ml"], default="all")
+    sp.add_argument("--mode", choices=["all", "auto", "momentum", "scalp", "trend", "ml"], default="all")
     sp.add_argument("--last", type=int, default=8, help="how many recent trades to list")
     sp.add_argument("--notify", action="store_true", help="also send the summary to Telegram")
     sp.add_argument("--daily", action="store_true", help="short daily summary (for Telegram)")
@@ -468,6 +468,7 @@ def main(argv=None):
     sp.add_argument("--gold-interval", choices=["1h", "15m"], default="1h", help="15m = gold scalping (needs a 15-minute task)")
     sp.add_argument("--stack", type=int, default=1, help="max same-direction entries open at once per instrument")
     sp.add_argument("--no-sop", action="store_true", help="disable the default SOP quality filter")
+    sp.add_argument("--no-styles", action="store_true", help="do not run the rule-based styles (gold 4h momentum)")
     sp.add_argument("--cooldown", type=int, default=None, help="min bars between signals on the same pair (default 4 on 15m)")
     sp.set_defaults(fn=cmd_auto)
     from .learn_cli import add_parser as _add_learn
@@ -499,6 +500,7 @@ def main(argv=None):
     sp.add_argument("--stack", type=int, default=1)
     sp.add_argument("--max-per-day", type=int, default=3)
     sp.add_argument("--no-sop", action="store_true", help="disable the default SOP quality filter")
+    sp.add_argument("--no-styles", action="store_true", help="do not run the rule-based styles (gold 4h momentum)")
     sp.add_argument("--cooldown", type=int, default=None, help="min bars between signals on the same pair (default 4 on 15m)")
     sp.add_argument("--pairs", type=int, default=2, help="weekend crypto pairs")
     sp.add_argument("--daily-time", default="08:20", help="Malaysia time HH:MM")
