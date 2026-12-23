@@ -67,7 +67,19 @@ def fetch_yahoo(symbol: str, interval: str = "1h", range_: str | None = None) ->
         index=pd.to_datetime(res["timestamp"], unit="s", utc=True),
     )
     df.index.name = "time"
-    return df.dropna(subset=["open", "high", "low", "close"]).fillna({"volume": 0.0})
+    df = df.dropna(subset=["open", "high", "low", "close"]).fillna({"volume": 0.0})
+    return df if interval == "1d" else drop_quote_row(df, interval)
+
+
+def drop_quote_row(df: pd.DataFrame, interval: str) -> pd.DataFrame:
+    """Yahoo appends the latest quote as an extra row (e.g. 06:12:47, volume 0) after the running bar. It is not a bar: kept, it was
+    taken for a closed bar, and drop_unclosed (which removes ONE row) then left the unfinished bar in."""
+    if len(df) < 2:
+        return df
+    last, prev = df.index[-1], df.index[-2]
+    if last != last.floor("15min") or last - prev < pd.Timedelta(milliseconds=INTERVAL_MS[interval]):
+        return df.iloc[:-1]
+    return df
 
 
 def resample(df: pd.DataFrame, interval: str) -> pd.DataFrame:

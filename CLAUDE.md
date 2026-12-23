@@ -36,6 +36,7 @@ Every signal stores its context; every finished trade stores MFE/MAE and a 'why'
 A context tag becomes a blocking rule only through `learn.py` guardrails (train/holdout, BH-FDR, minimum effect, max 3 rules,
 retirement when evidence vanishes). Never let a single trade or a handful of trades change behaviour.
 Gold = Yahoo `GC=F` futures (no spot XAUUSD): messages give DISTANCES, not absolute levels. Gold market: Sun 22:00 - Fri 21:00 UTC.
+Yahoo futures quotes lag about 10 minutes, so a 15m gold bar read right after its close is still incomplete (live differs from the backtest).
 
 ## User context
 Writes Malay; Windows laptop; runs the bot with Task Scheduler (scalp every 15 min, trend daily 08:20 local); wants short,
